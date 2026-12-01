@@ -9,7 +9,7 @@ import (
 	"QianKunQuan/internal/model"
 	"QianKunQuan/internal/utils"
 
-	_ "github.com/mattn/go-sqlite3"
+	_ "modernc.org/sqlite" // 纯 Go 实现，无需 CGO（Termux/Android 友好）
 )
 
 type CVEDatabase struct {
@@ -34,7 +34,7 @@ func NewCVEDatabase(dbPath string) (*CVEDatabase, error) {
 		return nil, fmt.Errorf("创建feeds目录失败: %v", err)
 	}
 
-	db, err := sql.Open("sqlite3", dbPath)
+	db, err := sql.Open("sqlite", dbPath)
 	if err != nil {
 		return nil, fmt.Errorf("打开数据库失败: %v", err)
 	}
