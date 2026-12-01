@@ -48,7 +48,9 @@ chmod +x $PREFIX/bin/qiankunquan
 qiankunquan env
 ```
 
-（32 位设备用 `QianKunQuan-android-arm`。）
+32 位设备请改用 `QianKunQuan-linux-armv7`（静态二进制），
+或直接用第 2 节方式一在 Termux 内源码编译 —— Go 的 `android/arm`
+目标强制外部链接，CI 无法在关闭 cgo 的情况下产出 32 位 Android 包。
 
 ### 方式三：自己在电脑上交叉编译
 

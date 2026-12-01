@@ -58,8 +58,10 @@ jobs:
           - { target: darwin-arm64,  goos: darwin,  goarch: arm64, ext: "" }
           - { target: windows-amd64, goos: windows, goarch: amd64, ext: ".exe" }
           # Android / Termux（纯 Go SQLite，无需 cgo，因此可以交叉编译）
+          # 注意：GOOS=android GOARCH=arm(32位) 强制要求外部链接/cgo，
+          # 在 CGO_ENABLED=0 下无法构建，32 位手机请在 Termux 内源码编译
+          # 或使用 linux-armv7 静态二进制。
           - { target: android-arm64, goos: android, goarch: arm64, ext: "" }
-          - { target: android-arm,   goos: android, goarch: arm,   goarm: "7", ext: "" }
 
     steps:
       - name: Checkout code
@@ -181,7 +183,9 @@ jobs:
             - **ARM64**: `${{ env.PROJECT_CODE }}-${{ github.ref_name }}-linux-arm64`
             - **ARMv7**: `${{ env.PROJECT_CODE }}-${{ github.ref_name }}-linux-armv7`
             - **Android/Termux ARM64**: `${{ env.PROJECT_CODE }}-${{ github.ref_name }}-android-arm64`
-            - **Android/Termux ARMv7**: `${{ env.PROJECT_CODE }}-${{ github.ref_name }}-android-arm`
+            - **32 位 Android**: 使用上面的 `linux-armv7`，或在 Termux 内用
+              `./scripts/install-termux.sh` 源码编译（Go 的 android/arm 目标
+              强制外部链接，无法在纯 Go 模式下交叉编译）
 
             ### 🍎 macOS
             - **Intel**: `${{ env.PROJECT_CODE }}-${{ github.ref_name }}-darwin-amd64`
