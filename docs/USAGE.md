@@ -153,11 +153,14 @@ qiankunquan vuln --cnvd CNVD-2017-07962
 
 ```bash
 qiankunquan attack -t example.com               # 先快速扫描再给建议
+qiankunquan attack -t 192.168.1.0/28            # 多目标：逐台快速扫描并合并结果
 qiankunquan attack -i scan_result.json          # 基于已有扫描结果
 qiankunquan attack -t target.com --phase initial -f markdown
+qiankunquan attack -t 10.0.0.0/16 --max-hosts 512
 ```
 
 阶段：`all` / `recon` / `initial` / `lateral` / `exec` / `privesc`。
+多目标时每条攻击路径会标注来源主机，例如 `[1] [HIGH] SSH弱口令/密钥 (10.0.0.5)`。
 
 ---
 
@@ -165,10 +168,14 @@ qiankunquan attack -t target.com --phase initial -f markdown
 
 ```bash
 qiankunquan report --full -t target.com --company "某某科技" -o report.html
+qiankunquan report --full -t 192.168.1.0/30     # 多目标：每台一份，自动命名
 qiankunquan report -i scan_result.json -f markdown -o report.md
 ```
 
 格式：`html`（默认，暗色主题 + ATT&CK 矩阵）/ `markdown`。
+
+多目标时报告按主机名自动命名（`redteam_report_<ip>.html`），
+此时不能用 `-o`（会在开始前报错）。
 
 ---
 

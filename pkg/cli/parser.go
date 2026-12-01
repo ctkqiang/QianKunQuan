@@ -384,6 +384,7 @@ func (p *Parser) ParseAttackArgs(args []string) (*AttackOptions, error) {
 	fs.BoolVar(&opt.Verbose, "v", false, "详细模式 (缩写)")
 	fs.StringVar(&opt.Phase, "phase", "all", "攻击阶段: all/recon/initial/lateral/exec/privesc")
 	fs.BoolVar(&opt.ShowATTACK, "attack", true, "显示ATT&CK映射")
+	fs.IntVar(&opt.MaxHosts, "max-hosts", 1024, "多目标/CIDR 展开的主机数上限")
 
 	fs.Usage = func() {
 		fmt.Println("[攻击路径推荐] attack")
@@ -434,6 +435,7 @@ func (p *Parser) ParseReportArgs(args []string) (*ReportOptions, error) {
 	fs.StringVar(&opt.Company, "company", "", "客户名称")
 	fs.StringVar(&opt.Assessor, "assessor", "乾坤圈红队", "评估人员")
 	fs.BoolVar(&opt.FullScan, "full", false, "执行全量扫描后生成报告")
+	fs.IntVar(&opt.MaxHosts, "max-hosts", 1024, "多目标/CIDR 展开的主机数上限")
 	fs.BoolVar(&opt.Verbose, "verbose", false, "详细模式")
 	fs.BoolVar(&opt.Verbose, "v", false, "详细模式 (缩写)")
 
@@ -643,6 +645,7 @@ type AttackOptions struct {
 	Verbose      bool
 	Phase        string
 	ShowATTACK   bool
+	MaxHosts     int
 }
 
 type ReportOptions struct {
@@ -654,6 +657,7 @@ type ReportOptions struct {
 	Company      string
 	Assessor     string
 	FullScan     bool
+	MaxHosts     int
 	Verbose      bool
 }
 

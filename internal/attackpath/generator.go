@@ -35,7 +35,21 @@ func (apg *AttackPathGenerator) GenerateFromPortScan(scanResult *model.ScanResul
 		}
 	}
 
+	stampTarget(paths, scanResult.Target)
+
 	return paths
+}
+
+// stampTarget 为每条攻击路径标注来源目标，便于多目标扫描时区分。
+func stampTarget(paths []model.AttackPath, target string) {
+	if target == "" {
+		return
+	}
+	for i := range paths {
+		if paths[i].Target == "" {
+			paths[i].Target = target
+		}
+	}
 }
 
 func (apg *AttackPathGenerator) GenerateFromWebScan(webResult *model.WebScanResult) []model.AttackPath {
@@ -118,6 +132,8 @@ func (apg *AttackPathGenerator) GenerateFromWebScan(webResult *model.WebScanResu
 			}
 		}
 	}
+
+	stampTarget(paths, webResult.Target)
 
 	return paths
 }
@@ -649,7 +665,11 @@ func (apg *AttackPathGenerator) FormatAttackPaths(paths []model.AttackPath) stri
 
 		for i, p := range phasePaths {
 			riskTag := getSeverityTag(p.Risk)
-			builder.WriteString(fmt.Sprintf("  [%d] [%s] %s\n", i+1, riskTag, p.Technique))
+			targetSuffix := ""
+			if p.Target != "" {
+				targetSuffix = fmt.Sprintf(" (%s)", p.Target)
+			}
+			builder.WriteString(fmt.Sprintf("  [%d] [%s] %s%s\n", i+1, riskTag, p.Technique, targetSuffix))
 			builder.WriteString(fmt.Sprintf("      战术: %s | 风险: %s\n", p.Tactic, p.Risk))
 			builder.WriteString(fmt.Sprintf("      描述: %s\n", p.Description))
 			builder.WriteString(fmt.Sprintf("      工具: %s\n", strings.Join(p.Tools, ", ")))

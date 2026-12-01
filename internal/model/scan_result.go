@@ -93,6 +93,7 @@ type SubdomainResult struct {
 }
 
 type AttackPath struct {
+	Target      string   `json:"target,omitempty"`
 	Phase       string   `json:"phase"`
 	Technique   string   `json:"technique"`
 	Tactic      string   `json:"tactic"`

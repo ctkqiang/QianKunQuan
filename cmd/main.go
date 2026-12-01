@@ -575,26 +575,31 @@ func handleAttack(args []string) error {
 			return err
 		}
 	} else {
-		logger.Info("对目标进行快速扫描: %s", opt.Target)
-		target := extractHostname(opt.Target)
+		hosts, err := target.Expand(opt.Target, opt.MaxHosts)
+		if err != nil {
+			logger.Error("目标解析失败: %v", err)
+			return err
+		}
 
-		portScanner := scanner.NewPortScanner(3, 200, opt.Verbose)
 		ports, _ := parsePorts("top100", 200, opt.Verbose)
-		resultsChan := portScanner.ConcurrentScan(target, ports)
-
-		var scanResults []model.PortResult
-		for result := range resultsChan {
-			if result.State == "open" || result.State == "filtered" {
-				scanResults = append(scanResults, result)
+		for idx, host := range hosts {
+			if len(hosts) > 1 {
+				logger.Info("[%d/%d] 快速扫描 %s", idx+1, len(hosts), host)
+			} else {
+				logger.Info("对目标进行快速扫描: %s", host)
 			}
+
+			scanResult, err := quickScanForAttack(host, ports, opt.Verbose, logger)
+			if err != nil {
+				logger.Warn("%s 扫描失败: %v", host, err)
+				continue
+			}
+			attackPaths = append(attackPaths, gen.GenerateFromPortScan(scanResult)...)
 		}
 
-		scanResult := model.ScanResult{
-			Target:     target,
-			HostStatus: "在线",
-			Ports:      scanResults,
+		if len(attackPaths) == 0 {
+			logger.Warn("未在目标上发现可用于攻击路径分析的服务")
 		}
-		attackPaths = gen.GenerateFromPortScan(&scanResult)
 	}
 
 	if opt.Phase != "all" {
@@ -629,6 +634,32 @@ func handleAttack(args []string) error {
 	return nil
 }
 
+// quickScanForAttack 对单台主机做一次快速端口扫描（Top100），供 attack 使用。
+func quickScanForAttack(host string, ports []int, verbose bool, logger *utils.Logger) (*model.ScanResult, error) {
+	targetHost := extractHostname(host)
+	scanAddr := targetHost
+	if lookup, err := netutil.LookupHost(targetHost); err == nil && len(lookup.IPs) > 0 && lookup.Source != "system" {
+		scanAddr = lookup.IPs[0]
+		logger.Warn("系统 DNS 解析失败，扫描改用 %s -> %s", lookup.Source, scanAddr)
+	}
+
+	portScanner := scanner.NewPortScanner(3, 200, verbose)
+	resultsChan := portScanner.ConcurrentScan(scanAddr, ports)
+
+	var scanResults []model.PortResult
+	for result := range resultsChan {
+		if result.State == "open" || result.State == "filtered" {
+			scanResults = append(scanResults, result)
+		}
+	}
+
+	return &model.ScanResult{
+		Target:     targetHost,
+		HostStatus: "在线",
+		Ports:      scanResults,
+	}, nil
+}
+
 func handleReport(args []string) error {
 	parser := cli.NewParser()
 	opt, err := parser.ParseReportArgs(args)
@@ -655,41 +686,52 @@ func handleReport(args []string) error {
 			portScanResult = &scanResult
 		}
 	} else if opt.FullScan {
-		logger.Info("执行全量扫描: %s", opt.Target)
-		target := extractHostname(opt.Target)
+		hosts, err := target.Expand(opt.Target, opt.MaxHosts)
+		if err != nil {
+			logger.Error("目标解析失败: %v", err)
+			return err
+		}
+		// 多目标时必须让报告按主机自动命名，避免相互覆盖
+		if len(hosts) > 1 && opt.OutputFile != "redteam_report.html" {
+			return fmt.Errorf("-o 只能用于单个目标；多目标时报告会按主机名自动命名")
+		}
 
-		portScanner := scanner.NewPortScanner(3, 300, opt.Verbose)
-		ports, _ := parsePorts("top1000", 300, opt.Verbose)
-		resultsChan := portScanner.ConcurrentScan(target, ports)
-
-		var scanResults []model.PortResult
-		for result := range resultsChan {
-			if result.State == "open" || result.State == "filtered" {
-				scanResults = append(scanResults, result)
+		generated := 0
+		for idx, host := range hosts {
+			if len(hosts) > 1 {
+				logger.Info("[%d/%d] 全量扫描 %s", idx+1, len(hosts), host)
+			} else {
+				logger.Info("执行全量扫描: %s", host)
 			}
+
+			outputFile, reportTarget, overallRisk, err := reportFromFullScan(host, opt, len(hosts) == 1, logger)
+			if err != nil {
+				logger.Warn("%s 报告生成失败: %v", host, err)
+				continue
+			}
+			logger.Info("[完成] 报告已生成: %s (目标: %s, 风险: %s)", outputFile, reportTarget, overallRisk)
+			generated++
 		}
 
-		portScanResult = &model.ScanResult{
-			Target:     target,
-			HostStatus: "在线",
-			Ports:      scanResults,
+		if generated == 0 {
+			return fmt.Errorf("所有目标的报告均生成失败")
 		}
-
-		webScanner := scanner.NewWebScanner("http://"+target, 50, 5, opt.Verbose, "", "", "")
-		webScanResult = webScanner.Scan()
-
-		gen := attackpath.NewAttackPathGenerator()
-		attackPaths = gen.GenerateFromPortScan(portScanResult)
-		if webScanResult != nil {
-			attackPaths = append(attackPaths, gen.GenerateFromWebScan(webScanResult)...)
+		if len(hosts) > 1 {
+			logger.Info("[完成] 共生成 %d 份报告", generated)
 		}
+		return nil
 	} else {
 		logger.Error("请指定输入文件 (-i) 或使用 --full 执行全量扫描")
 		return fmt.Errorf("缺少扫描数据")
 	}
 
+	reportTarget := opt.Target
+	if reportTarget == "" && portScanResult != nil {
+		reportTarget = portScanResult.Target
+	}
+
 	reportGen := report.NewReportGenerator(opt.Title, opt.Company, opt.Assessor)
-	redTeamReport := reportGen.BuildReport(opt.Target, portScanResult, webScanResult, attackPaths)
+	redTeamReport := reportGen.BuildReport(reportTarget, portScanResult, webScanResult, attackPaths)
 
 	if err := reportGen.SaveReport(redTeamReport, opt.OutputFile, opt.OutputFormat); err != nil {
 		logger.Error("保存报告失败: %v", err)
@@ -700,6 +742,56 @@ func handleReport(args []string) error {
 	logger.Info("总体风险等级: %s", redTeamReport.OverallRisk)
 
 	return nil
+}
+
+// reportFromFullScan 对单台主机执行扫描并生成报告，返回报告路径、目标与风险等级。
+func reportFromFullScan(host string, opt *cli.ReportOptions, singleTarget bool, logger *utils.Logger) (string, string, string, error) {
+	targetHost := extractHostname(host)
+	scanAddr := targetHost
+	if lookup, err := netutil.LookupHost(targetHost); err == nil && len(lookup.IPs) > 0 && lookup.Source != "system" {
+		scanAddr = lookup.IPs[0]
+		logger.Warn("系统 DNS 解析失败，扫描改用 %s -> %s", lookup.Source, scanAddr)
+	}
+
+	portScanner := scanner.NewPortScanner(3, 300, opt.Verbose)
+	ports, _ := parsePorts("top1000", 300, opt.Verbose)
+	resultsChan := portScanner.ConcurrentScan(scanAddr, ports)
+
+	var scanResults []model.PortResult
+	for result := range resultsChan {
+		if result.State == "open" || result.State == "filtered" {
+			scanResults = append(scanResults, result)
+		}
+	}
+
+	portScanResult := &model.ScanResult{
+		Target:     targetHost,
+		HostStatus: "在线",
+		Ports:      scanResults,
+	}
+
+	webScanner := scanner.NewWebScanner("http://"+targetHost, 50, 5, opt.Verbose, "", "", "")
+	webScanResult := webScanner.Scan()
+
+	gen := attackpath.NewAttackPathGenerator()
+	attackPaths := gen.GenerateFromPortScan(portScanResult)
+	if webScanResult != nil {
+		attackPaths = append(attackPaths, gen.GenerateFromWebScan(webScanResult)...)
+	}
+
+	outputFile := opt.OutputFile
+	if !singleTarget || outputFile == "" {
+		outputFile = "redteam_report_" + strings.ReplaceAll(targetHost, ".", "_") + ".html"
+	}
+
+	reportGen := report.NewReportGenerator(opt.Title, opt.Company, opt.Assessor)
+	redTeamReport := reportGen.BuildReport(targetHost, portScanResult, webScanResult, attackPaths)
+
+	if err := reportGen.SaveReport(redTeamReport, outputFile, opt.OutputFormat); err != nil {
+		return "", targetHost, "", err
+	}
+
+	return outputFile, targetHost, redTeamReport.OverallRisk, nil
 }
 
 func handleUpdate(args []string) error {

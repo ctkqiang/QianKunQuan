@@ -212,6 +212,9 @@ qiankunquan scan -t 127.0.0.1 -p top100
 # 对目标快速扫描并生成攻击路径
 ./qiankunquan attack -t example.com
 
+# 整个网段一起分析（每条路径会标注来源主机）
+./qiankunquan attack -t 192.168.1.0/28
+
 # 从扫描结果文件生成
 ./qiankunquan attack -i scan_result.json -o attack.md -f markdown
 
