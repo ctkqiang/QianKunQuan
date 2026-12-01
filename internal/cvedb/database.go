@@ -39,11 +39,15 @@ func NewCVEDatabase(dbPath string) (*CVEDatabase, error) {
 		return nil, fmt.Errorf("打开数据库失败: %v", err)
 	}
 
+	downloader := NewCVEDownloader()
+	// feed 缓存与数据库同级，避免在用户当前目录乱建 database/ 目录
+	downloader.SetLocalDir(feedsDir)
+
 	cvedb := &CVEDatabase{
 		db:         db,
 		path:       dbPath,
 		logger:     logger,
-		downloader: NewCVEDownloader(),
+		downloader: downloader,
 	}
 
 	// 初始化表

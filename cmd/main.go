@@ -6,10 +6,12 @@ import (
 	"net"
 	"net/url"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"time"
 
+	"QianKunQuan/internal/appdir"
 	"QianKunQuan/internal/attackpath"
 	"QianKunQuan/internal/cvedb"
 	"QianKunQuan/internal/exploit"
@@ -49,9 +51,14 @@ func handleScan(args []string) error {
 	logger := utils.NewLogger("scan")
 	logger.Info("启动端口扫描: %s", opt.Target)
 
+	dbPath, dataDir, dataSource := appdir.ResolveDBPath(opt.DataDir)
+	if opt.Verbose {
+		logger.Info("数据目录: %s (来源: %s)", dataDir, dataSource)
+	}
+
 	if opt.UpdateDB {
 		logger.Info("更新CVE数据库...")
-		if err := updateCVEDatabase(); err != nil {
+		if err := updateCVEDatabase(opt.DataDir); err != nil {
 			logger.Warn("更新CVE数据库失败: %v", err)
 		}
 	}
@@ -81,9 +88,9 @@ func handleScan(args []string) error {
 		logger.Info("开始扫描 %d 个端口...", len(ports))
 	}
 
-	cveDB, err := cvedb.NewCVEDatabase("database/cve_data.db")
+	cveDB, err := cvedb.NewCVEDatabase(dbPath)
 	if err != nil {
-		logger.Warn("初始化CVE数据库失败: %v (继续扫描，跳过CVE检测)", err)
+		logger.Warn("初始化CVE数据库失败 (%s): %v (继续扫描，跳过CVE检测)", dbPath, err)
 	}
 	if cveDB != nil {
 		defer cveDB.Close()
@@ -277,6 +284,8 @@ func handleFull(args []string) error {
 	var attackPaths []model.AttackPath
 
 	target := extractHostname(opt.Target)
+	dbPath, dataDir, dataSource := appdir.ResolveDBPath(opt.DataDir)
+	logger.Info("数据目录: %s (来源: %s)", dataDir, dataSource)
 
 	if opt.Subdomain && isDomain(target) {
 		logger.Info("\n=== 阶段1: 子域名枚举 ===")
@@ -295,7 +304,7 @@ func handleFull(args []string) error {
 		if err != nil {
 			logger.Error("解析端口范围失败: %v", err)
 		} else {
-			cveDB, _ := cvedb.NewCVEDatabase("database/cve_data.db")
+			cveDB, _ := cvedb.NewCVEDatabase(dbPath)
 			if cveDB != nil {
 				defer cveDB.Close()
 			}
@@ -607,7 +616,7 @@ func handleUpdate(args []string) error {
 	logger := utils.NewLogger("update")
 	logger.Info("开始更新漏洞数据库...")
 
-	if err := updateCVEDatabase(); err != nil {
+	if err := updateCVEDatabase(opt.DataDir); err != nil {
 		logger.Error("更新CVE数据库失败: %v", err)
 	} else {
 		logger.Info("CVE数据库更新完成")
@@ -654,10 +663,14 @@ func parsePorts(portRange string, threads int, verbose bool) ([]int, error) {
 	return portScanner.ParsePortRange(portRange)
 }
 
-func updateCVEDatabase() error {
+func updateCVEDatabase(dataDirFlag string) error {
 	logger := utils.NewLogger("cve-updater")
 
-	cveDB, err := cvedb.NewCVEDatabase("database/cve_data.db")
+	dbPath, dataDir, source := appdir.ResolveDBPath(dataDirFlag)
+	logger.Info("数据目录: %s (来源: %s)", dataDir, source)
+	logger.Info("数据库文件: %s", dbPath)
+
+	cveDB, err := cvedb.NewCVEDatabase(dbPath)
 	if err != nil {
 		return err
 	}
@@ -672,6 +685,7 @@ func updateCVEDatabase() error {
 		logger.Info("尝试使用批量更新器作为备选方案...")
 
 		bulkUpdater := cvedb.NewBulkCVEUpdater()
+		bulkUpdater.SetLocalDir(filepath.Join(dataDir, "nvd_feeds"))
 		if err := bulkUpdater.UpdateFrom2025ToCurrent(cveDB); err != nil {
 			return fmt.Errorf("所有CVE数据更新方法都失败")
 		}
@@ -690,6 +704,7 @@ func updateCVEDatabase() error {
 
 	logger.Info("补充获取历史CVE数据...")
 	bulkUpdater := cvedb.NewBulkCVEUpdater()
+	bulkUpdater.SetLocalDir(filepath.Join(dataDir, "nvd_feeds"))
 	if err := bulkUpdater.UpdateFrom2025ToCurrent(cveDB); err != nil {
 		logger.Warn("补充历史数据失败: %v", err)
 	}

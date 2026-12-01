@@ -34,6 +34,13 @@ func NewBulkCVEUpdater() *BulkCVEUpdater {
 	}
 }
 
+// SetLocalDir 设置 feed 缓存目录（跟随数据目录，而非相对路径）。
+func (bu *BulkCVEUpdater) SetLocalDir(dir string) {
+	if dir != "" {
+		bu.localDir = dir
+	}
+}
+
 // UpdateFrom2025ToCurrent 从2025年更新到当前年份
 func (bu *BulkCVEUpdater) UpdateFrom2025ToCurrent(db *CVEDatabase) error {
 	bu.logger.Info("开始更新CVE数据库（从2025年到当前）...")

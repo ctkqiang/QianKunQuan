@@ -1,1 +1,15 @@
 QianKunQuan
+
+# 构建产物
+/qiankunquan
+/dist/
+
+# 运行时数据（默认写入 ~/.local/share/qiankunquan 或 $PREFIX/var/lib/qiankunquan）
+*.db
+database/feeds/
+database/nvd_feeds/
+.qiankunquan/
+
+# 扫描报告与临时输出
+redteam_report_*.html
+*.sarif

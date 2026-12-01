@@ -116,6 +116,8 @@ func (p *Parser) printMainHelp() {
 	fmt.Println("  qiankunquan attack --target example.com")
 	fmt.Println()
 	fmt.Println("[提示] 查看子命令详情: qiankunquan <命令> -h")
+	fmt.Println("[提示] 数据目录默认 ~/.local/share/qiankunquan，Termux 为 $PREFIX/var/lib/qiankunquan")
+	fmt.Println("       可用 --data-dir 或环境变量 " + "QIANXUNQUAN_DATA_DIR" + " 覆盖")
 	fmt.Println()
 }
 
@@ -146,6 +148,7 @@ func (p *Parser) ParseScanArgs(args []string) (*model.ScanOptions, error) {
 	fs.BoolVar(&opt.Verbose, "v", false, "详细模式 (缩写)")
 	fs.BoolVar(&opt.UpdateDB, "update", false, "先更新CVE数据库再扫描")
 	fs.StringVar(&scanMode, "scan-mode", "tcp", "扫描方式: tcp (syn/udp 暂未实现)")
+	fs.StringVar(&opt.DataDir, "data-dir", "", "数据目录 (默认 Termux: $PREFIX/var/lib/qiankunquan)")
 
 	fs.Usage = func() {
 		fmt.Println("[端口扫描] scan")
@@ -459,6 +462,7 @@ func (p *Parser) ParseUpdateArgs(args []string) (*UpdateOptions, error) {
 	fs.BoolVar(&opt.CMS, "cms", true, "更新CMS指纹库")
 	fs.BoolVar(&opt.Exploit, "exploit", true, "更新利用脚本索引")
 	fs.StringVar(&opt.Proxy, "proxy", "", "代理地址")
+	fs.StringVar(&opt.DataDir, "data-dir", "", "数据目录 (默认 Termux: $PREFIX/var/lib/qiankunquan)")
 	fs.BoolVar(&opt.Verbose, "verbose", false, "详细模式")
 	fs.BoolVar(&opt.Verbose, "v", false, "详细模式 (缩写)")
 
@@ -501,6 +505,7 @@ func (p *Parser) ParseFullArgs(args []string) (*FullScanOptions, error) {
 	fs.IntVar(&opt.Timeout, "T", 3, "连接超时(秒) (缩写)")
 	fs.StringVar(&opt.Mode, "mode", "default", "扫描模式: default/fast/sneaky/deep")
 	fs.StringVar(&opt.Mode, "m", "default", "扫描模式 (缩写)")
+	fs.StringVar(&opt.DataDir, "data-dir", "", "数据目录 (默认 Termux: $PREFIX/var/lib/qiankunquan)")
 	fs.BoolVar(&opt.Subdomain, "subdomain", true, "子域名枚举")
 	fs.BoolVar(&opt.PortScan, "portscan", true, "端口扫描")
 	fs.BoolVar(&opt.WebScan, "web", true, "Web侦察")
@@ -612,6 +617,7 @@ type UpdateOptions struct {
 	CMS        bool
 	Exploit    bool
 	Proxy      string
+	DataDir    string
 	Verbose    bool
 }
 
@@ -628,5 +634,6 @@ type FullScanOptions struct {
 	WebScan      bool
 	AttackPath   bool
 	VulnIndex    bool
+	DataDir      string
 	Verbose      bool
 }

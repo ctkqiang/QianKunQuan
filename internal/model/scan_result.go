@@ -57,6 +57,7 @@ type ScanOptions struct {
 	Verbose      bool
 	ScanMode     string
 	Mode         string
+	DataDir      string
 }
 
 type WebScanResult struct {

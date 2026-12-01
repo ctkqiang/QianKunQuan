@@ -4,7 +4,10 @@ app:
   description: "Go语言端口扫描与CVE检测工具"
 
 database:
-  path: "database/cve_data.db"
+  # 默认数据目录（可用 --data-dir 或环境变量 QIANXUNQUAN_DATA_DIR 覆盖）
+  # Linux/macOS: ~/.local/share/qiankunquan/cve_data.db
+  # Termux/Android: $PREFIX/var/lib/qiankunquan/cve_data.db
+  path: "~/.local/share/qiankunquan/cve_data.db"
   update_frequency: 24h
   sources:
     - name: "NVD"

@@ -33,6 +33,13 @@ func NewCVEDownloader() *CVEDownloader {
 	}
 }
 
+// SetLocalDir 设置 feed 缓存目录（跟随数据目录，而非相对路径）。
+func (cd *CVEDownloader) SetLocalDir(dir string) {
+	if dir != "" {
+		cd.localDir = dir
+	}
+}
+
 // CVE JSON格式（根据CVE.org规范）
 type CVERecord struct {
 	CVEItems []struct {
