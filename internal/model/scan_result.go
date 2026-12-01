@@ -58,6 +58,7 @@ type ScanOptions struct {
 	ScanMode     string
 	Mode         string
 	DataDir      string
+	MaxHosts     int
 }
 
 type WebScanResult struct {

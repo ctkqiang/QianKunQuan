@@ -149,6 +149,7 @@ func (p *Parser) ParseScanArgs(args []string) (*model.ScanOptions, error) {
 	fs.BoolVar(&opt.UpdateDB, "update", false, "先更新CVE数据库再扫描")
 	fs.StringVar(&scanMode, "scan-mode", "tcp", "扫描方式: tcp (syn/udp 暂未实现)")
 	fs.StringVar(&opt.DataDir, "data-dir", "", "数据目录 (默认 Termux: $PREFIX/var/lib/qiankunquan)")
+	fs.IntVar(&opt.MaxHosts, "max-hosts", 1024, "多目标/CIDR 展开的主机数上限")
 
 	fs.Usage = func() {
 		fmt.Println("[端口扫描] scan")
@@ -506,6 +507,7 @@ func (p *Parser) ParseFullArgs(args []string) (*FullScanOptions, error) {
 	fs.StringVar(&opt.Mode, "mode", "default", "扫描模式: default/fast/sneaky/deep")
 	fs.StringVar(&opt.Mode, "m", "default", "扫描模式 (缩写)")
 	fs.StringVar(&opt.DataDir, "data-dir", "", "数据目录 (默认 Termux: $PREFIX/var/lib/qiankunquan)")
+	fs.IntVar(&opt.MaxHosts, "max-hosts", 1024, "多目标/CIDR 展开的主机数上限")
 	fs.BoolVar(&opt.Subdomain, "subdomain", true, "子域名枚举")
 	fs.BoolVar(&opt.PortScan, "portscan", true, "端口扫描")
 	fs.BoolVar(&opt.WebScan, "web", true, "Web侦察")
@@ -635,5 +637,6 @@ type FullScanOptions struct {
 	AttackPath   bool
 	VulnIndex    bool
 	DataDir      string
+	MaxHosts     int
 	Verbose      bool
 }

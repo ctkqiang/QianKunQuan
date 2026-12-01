@@ -41,6 +41,48 @@ func (of *OutputFormatter) PrintResult(result model.ScanResult, outputFile strin
 	return nil
 }
 
+// PrintResults 输出一个或多个目标的扫描结果。
+// 单目标保持原有单对象 JSON / 单表格输出，多目标时 JSON 输出数组。
+func (of *OutputFormatter) PrintResults(results []model.ScanResult, outputFile string) error {
+	if len(results) == 1 {
+		return of.PrintResult(results[0], outputFile)
+	}
+
+	var output string
+	switch strings.ToLower(of.format) {
+	case "json":
+		jsonBytes, err := json.MarshalIndent(results, "", "  ")
+		if err != nil {
+			return err
+		}
+		output = string(jsonBytes)
+	case "csv":
+		var builder strings.Builder
+		writer := csv.NewWriter(&builder)
+		writer.Write([]string{"目标", "端口", "协议", "服务", "版本", "状态", "CVE数量", "最高风险CVE", "风险分数", "风险等级"})
+		for _, result := range results {
+			for _, row := range csvRows(result) {
+				writer.Write(row)
+			}
+		}
+		writer.Flush()
+		output = builder.String()
+	default:
+		var builder strings.Builder
+		for _, result := range results {
+			builder.WriteString(of.formatEnhancedNmapStyle(result))
+			builder.WriteString("\n")
+		}
+		output = builder.String()
+	}
+
+	if outputFile != "" {
+		return os.WriteFile(outputFile, []byte(output), 0644)
+	}
+	fmt.Print(output)
+	return nil
+}
+
 func (of *OutputFormatter) formatEnhancedNmapStyle(result model.ScanResult) string {
 	var builder strings.Builder
 
@@ -335,9 +377,17 @@ func (of *OutputFormatter) formatJSON(result model.ScanResult) string {
 func (of *OutputFormatter) formatCSV(result model.ScanResult) string {
 	var builder strings.Builder
 	writer := csv.NewWriter(&builder)
-
 	writer.Write([]string{"端口", "协议", "服务", "版本", "状态", "CVE数量", "最高风险CVE", "风险分数", "风险等级"})
+	for _, row := range csvRows(result) {
+		writer.Write(row)
+	}
+	writer.Flush()
+	return builder.String()
+}
 
+// csvRows 生成单个目标的结果行（不含表头）。
+func csvRows(result model.ScanResult) [][]string {
+	rows := make([][]string, 0, len(result.Ports))
 	for _, port := range result.Ports {
 		topCVE := ""
 		topScore := 0.0
@@ -353,7 +403,7 @@ func (of *OutputFormatter) formatCSV(result model.ScanResult) string {
 			riskLevel = "-"
 		}
 
-		writer.Write([]string{
+		rows = append(rows, []string{
 			strconv.Itoa(port.Port),
 			port.Protocol,
 			port.Service.Name,
@@ -365,7 +415,5 @@ func (of *OutputFormatter) formatCSV(result model.ScanResult) string {
 			riskLevel,
 		})
 	}
-
-	writer.Flush()
-	return builder.String()
+	return rows
 }

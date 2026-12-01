@@ -18,6 +18,7 @@ import (
 	"QianKunQuan/internal/model"
 	"QianKunQuan/internal/report"
 	"QianKunQuan/internal/scanner"
+	"QianKunQuan/internal/target"
 	"QianKunQuan/internal/utils"
 	"QianKunQuan/pkg/cli"
 )
@@ -63,29 +64,19 @@ func handleScan(args []string) error {
 		}
 	}
 
-	target := extractHostname(opt.Target)
-	var ips []string
-	addrs, err := net.LookupHost(target)
-	if err == nil && len(addrs) > 0 {
-		ips = addrs
+	hosts, err := target.Expand(opt.Target, opt.MaxHosts)
+	if err != nil {
+		logger.Error("目标解析失败: %v", err)
+		return err
 	}
-
-	if opt.Verbose {
-		logger.Info("扫描目标: %s", target)
-		if len(ips) > 0 {
-			logger.Info("解析IP: %s", strings.Join(ips, ", "))
-		}
-		logger.Info("端口范围: %s, 超时: %ds, 线程: %d", opt.PortRange, opt.Timeout, opt.Threads)
+	if len(hosts) > 1 {
+		logger.Info("目标已展开为 %d 个主机", len(hosts))
 	}
 
 	ports, err := parsePorts(opt.PortRange, opt.Threads, opt.Verbose)
 	if err != nil {
 		logger.Error("解析端口范围失败: %v", err)
 		return err
-	}
-
-	if opt.Verbose {
-		logger.Info("开始扫描 %d 个端口...", len(ports))
 	}
 
 	cveDB, err := cvedb.NewCVEDatabase(dbPath)
@@ -96,10 +87,58 @@ func handleScan(args []string) error {
 		defer cveDB.Close()
 	}
 
+	results := make([]model.ScanResult, 0, len(hosts))
+	for idx, host := range hosts {
+		if len(hosts) > 1 {
+			logger.Info("[%d/%d] 扫描 %s", idx+1, len(hosts), host)
+		}
+		result, err := scanOneTarget(host, ports, opt, cveDB, logger)
+		if err != nil {
+			logger.Warn("扫描 %s 失败: %v", host, err)
+			continue
+		}
+		results = append(results, result)
+	}
+
+	if len(results) == 0 {
+		return fmt.Errorf("所有目标扫描均失败")
+	}
+
+	formatter := cli.NewOutputFormatter(opt.OutputFormat, Version)
+	if err := formatter.PrintResults(results, opt.OutputFile); err != nil {
+		logger.Error("输出结果失败: %v", err)
+		return err
+	}
+
+	if opt.OutputFile != "" {
+		logger.Info("结果已保存到: %s", opt.OutputFile)
+	}
+
+	return nil
+}
+
+// scanOneTarget 完成单台主机的端口扫描与 CVE 匹配。
+func scanOneTarget(host string, ports []int, opt *model.ScanOptions, cveDB *cvedb.CVEDatabase, logger *utils.Logger) (model.ScanResult, error) {
+	targetHost := extractHostname(host)
+
+	var ips []string
+	if addrs, err := net.LookupHost(targetHost); err == nil {
+		ips = addrs
+	}
+
+	if opt.Verbose {
+		logger.Info("扫描目标: %s", targetHost)
+		if len(ips) > 0 {
+			logger.Info("解析IP: %s", strings.Join(ips, ", "))
+		}
+		logger.Info("端口范围: %s, 超时: %ds, 线程: %d", opt.PortRange, opt.Timeout, opt.Threads)
+		logger.Info("开始扫描 %d 个端口...", len(ports))
+	}
+
 	portScanner := scanner.NewPortScanner(opt.Timeout, opt.Threads, opt.Verbose)
 
 	startTime := time.Now()
-	resultsChan := portScanner.ConcurrentScan(target, ports)
+	resultsChan := portScanner.ConcurrentScan(targetHost, ports)
 
 	var allResults []model.PortResult
 	var openPorts, filteredPorts, closedPorts int
@@ -132,26 +171,27 @@ func handleScan(args []string) error {
 			openPorts, filteredPorts, closedPorts)
 	}
 
-	var scanResults []model.PortResult
+	scanResults := make([]model.PortResult, 0, len(allResults))
 	for i := range allResults {
-		if allResults[i].State == "open" || allResults[i].State == "filtered" {
-			allResults[i].RiskLevel = "低"
+		if allResults[i].State != "open" && allResults[i].State != "filtered" {
+			continue
+		}
+		allResults[i].RiskLevel = "低"
 
-			if allResults[i].State == "open" && cveDB != nil {
-				cves, err := cveDB.LookupCVEs(allResults[i].Service)
-				if err == nil && len(cves) > 0 {
-					allResults[i].CVEs = cves
-					allResults[i].RiskLevel = calculateRiskLevel(cves)
+		if allResults[i].State == "open" && cveDB != nil {
+			cves, err := cveDB.LookupCVEs(allResults[i].Service)
+			if err == nil && len(cves) > 0 {
+				allResults[i].CVEs = cves
+				allResults[i].RiskLevel = calculateRiskLevel(cves)
 
-					if opt.Verbose {
-						logger.Info("端口 %d 发现 %d 个CVE漏洞，风险等级: %s",
-							allResults[i].Port, len(cves), allResults[i].RiskLevel)
-					}
+				if opt.Verbose {
+					logger.Info("端口 %d 发现 %d 个CVE漏洞，风险等级: %s",
+						allResults[i].Port, len(cves), allResults[i].RiskLevel)
 				}
 			}
-
-			scanResults = append(scanResults, allResults[i])
 		}
+
+		scanResults = append(scanResults, allResults[i])
 	}
 
 	sort.Slice(scanResults, func(i, j int) bool {
@@ -163,25 +203,13 @@ func handleScan(args []string) error {
 		hostStatus = "在线 (" + ips[0] + ")"
 	}
 
-	finalResult := model.ScanResult{
-		Target:         target,
+	return model.ScanResult{
+		Target:         targetHost,
 		OriginalTarget: opt.Target,
 		HostStatus:     hostStatus,
 		ScanTime:       time.Since(startTime).String(),
 		Ports:          scanResults,
-	}
-
-	formatter := cli.NewOutputFormatter(opt.OutputFormat, Version)
-	if err := formatter.PrintResult(finalResult, opt.OutputFile); err != nil {
-		logger.Error("输出结果失败: %v", err)
-		return err
-	}
-
-	if opt.OutputFile != "" {
-		logger.Info("结果已保存到: %s", opt.OutputFile)
-	}
-
-	return nil
+	}, nil
 }
 
 func handleWeb(args []string) error {
@@ -279,17 +307,57 @@ func handleFull(args []string) error {
 	logger := utils.NewLogger("full")
 	logger.Info("[启动] 全量红队侦察: %s", opt.Target)
 
+	hosts, err := target.Expand(opt.Target, opt.MaxHosts)
+	if err != nil {
+		logger.Error("目标解析失败: %v", err)
+		return err
+	}
+	if len(hosts) > 1 && opt.OutputFile != "" {
+		return fmt.Errorf("-o 只能用于单个目标；多目标时报告会按主机名自动命名")
+	}
+	if len(hosts) > 1 {
+		logger.Info("目标已展开为 %d 个主机", len(hosts))
+	}
+
+	generated := 0
+	for idx, host := range hosts {
+		if len(hosts) > 1 {
+			logger.Info("[%d/%d] 全量侦察 %s", idx+1, len(hosts), host)
+		}
+		outputFile, err := fullScanTarget(host, opt, logger)
+		if err != nil {
+			logger.Warn("%s 全量侦察失败: %v", host, err)
+			continue
+		}
+		logger.Info("[完成] 报告已生成: %s", outputFile)
+		generated++
+	}
+
+	if generated == 0 {
+		return fmt.Errorf("所有目标全量侦察均失败")
+	}
+	if len(hosts) > 1 {
+		logger.Info("[完成] 共生成 %d 份报告", generated)
+	}
+
+	return nil
+}
+
+// fullScanTarget 对单台主机执行全量侦察并生成报告，返回报告路径。
+func fullScanTarget(host string, opt *cli.FullScanOptions, logger *utils.Logger) (string, error) {
 	var portScanResult *model.ScanResult
 	var webScanResult *model.WebScanResult
 	var attackPaths []model.AttackPath
 
-	target := extractHostname(opt.Target)
-	dbPath, dataDir, dataSource := appdir.ResolveDBPath(opt.DataDir)
-	logger.Info("数据目录: %s (来源: %s)", dataDir, dataSource)
+	targetHost := extractHostname(host)
+	dbPath, _, dataSource := appdir.ResolveDBPath(opt.DataDir)
+	if opt.Verbose {
+		logger.Info("数据目录来源: %s", dataSource)
+	}
 
-	if opt.Subdomain && isDomain(target) {
+	if opt.Subdomain && isDomain(targetHost) {
 		logger.Info("\n=== 阶段1: 子域名枚举 ===")
-		subScanner := scanner.NewSubdomainScanner(target, opt.Threads, true, true, opt.Verbose)
+		subScanner := scanner.NewSubdomainScanner(targetHost, opt.Threads, true, true, opt.Verbose)
 		subResults := subScanner.Scan(nil)
 		logger.Info("发现 %d 个子域名", len(subResults))
 
@@ -311,7 +379,7 @@ func handleFull(args []string) error {
 
 			portScanner := scanner.NewPortScanner(opt.Timeout, opt.Threads, opt.Verbose)
 			startTime := time.Now()
-			resultsChan := portScanner.ConcurrentScan(target, ports)
+			resultsChan := portScanner.ConcurrentScan(targetHost, ports)
 
 			var scanResults []model.PortResult
 			for result := range resultsChan {
@@ -333,7 +401,7 @@ func handleFull(args []string) error {
 			})
 
 			portScanResult = &model.ScanResult{
-				Target:     target,
+				Target:     targetHost,
 				HostStatus: "在线",
 				ScanTime:   time.Since(startTime).String(),
 				Ports:      scanResults,
@@ -344,7 +412,7 @@ func handleFull(args []string) error {
 
 	if opt.WebScan {
 		logger.Info("\n=== 阶段3: Web应用侦察 ===")
-		webURL := "http://" + target
+		webURL := "http://" + targetHost
 		for _, p := range []int{80, 443, 8080, 8443} {
 			if portScanResult != nil {
 				found := false
@@ -359,7 +427,7 @@ func handleFull(args []string) error {
 				}
 			}
 			if p == 443 || p == 8443 {
-				webURL = "https://" + target
+				webURL = "https://" + targetHost
 			}
 			break
 		}
@@ -393,24 +461,23 @@ func handleFull(args []string) error {
 
 	logger.Info("\n=== 生成报告 ===")
 	reportGen := report.NewReportGenerator("红队评估报告", "", "乾坤圈红队")
-	redTeamReport := reportGen.BuildReport(target, portScanResult, webScanResult, attackPaths)
+	redTeamReport := reportGen.BuildReport(targetHost, portScanResult, webScanResult, attackPaths)
 
 	outputFile := opt.OutputFile
 	if outputFile == "" {
-		outputFile = "redteam_report_" + strings.ReplaceAll(target, ".", "_") + ".html"
+		outputFile = "redteam_report_" + strings.ReplaceAll(targetHost, ".", "_") + ".html"
 	}
 
 	if err := reportGen.SaveReport(redTeamReport, outputFile, opt.OutputFormat); err != nil {
 		logger.Error("保存报告失败: %v", err)
-		return err
+		return "", err
 	}
 
-	logger.Info("[完成] 报告已生成: %s", outputFile)
 	logger.Info("总体风险等级: %s", redTeamReport.OverallRisk)
 	logger.Info("开放端口: %d | 漏洞: %d | 攻击路径: %d",
 		redTeamReport.Summary.OpenPorts, redTeamReport.Summary.VulnCount, redTeamReport.Summary.AttackPaths)
 
-	return nil
+	return outputFile, nil
 }
 
 func handleVuln(args []string) error {

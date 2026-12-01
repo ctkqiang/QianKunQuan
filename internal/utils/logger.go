@@ -15,8 +15,9 @@ type Logger struct {
 
 func NewLogger(name string) *Logger {
 	return &Logger{
-		name:   name,
-		logger: log.New(os.Stdout, "", 0),
+		name: name,
+		// 日志走 stderr，避免污染 stdout 上的 JSON/CSV 结果（管道友好）
+		logger: log.New(os.Stderr, "", 0),
 		debug:  os.Getenv("DEBUG") == "true",
 	}
 }
