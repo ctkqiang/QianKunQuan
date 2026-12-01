@@ -16,14 +16,14 @@ import (
 )
 
 type WebScanner struct {
-	baseURL    string
-	threads    int
-	timeout    int
-	verbose    bool
-	logger     *utils.Logger
-	client     *http.Client
-	userAgent  string
-	cookie     string
+	baseURL   string
+	threads   int
+	timeout   int
+	verbose   bool
+	logger    *utils.Logger
+	client    *http.Client
+	userAgent string
+	cookie    string
 }
 
 func NewWebScanner(baseURL string, threads, timeout int, verbose bool, proxy, userAgent, cookie string) *WebScanner {

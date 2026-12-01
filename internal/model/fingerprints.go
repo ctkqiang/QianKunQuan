@@ -313,9 +313,9 @@ var WAFFingerprints = []WAFFingerprint{
 	{
 		Name: "CloudFlare",
 		Header: map[string]string{
-			"Server":              "cloudflare",
-			"CF-RAY":              "",
-			"CF-Cache-Status":     "",
+			"Server":          "cloudflare",
+			"CF-RAY":          "",
+			"CF-Cache-Status": "",
 		},
 		Body: []string{
 			"cloudflare",
@@ -348,9 +348,9 @@ var WAFFingerprints = []WAFFingerprint{
 	{
 		Name: "Incapsula/Imperva",
 		Header: map[string]string{
-			"X-CDN":                  "Incapsula",
-			"X-Iinfo":                "",
-			"Set-Cookie":             "incap_ses",
+			"X-CDN":      "Incapsula",
+			"X-Iinfo":    "",
+			"Set-Cookie": "incap_ses",
 		},
 		Body: []string{
 			"incapsula",
@@ -363,9 +363,9 @@ var WAFFingerprints = []WAFFingerprint{
 	{
 		Name: "Akamai",
 		Header: map[string]string{
-			"Server":               "AkamaiGHost",
-			"X-Cache":              "MISS from akamai",
-			"Akamai-Origin-Hop":    "",
+			"Server":            "AkamaiGHost",
+			"X-Cache":           "MISS from akamai",
+			"Akamai-Origin-Hop": "",
 		},
 		Body: []string{
 			"akamai",
@@ -374,7 +374,7 @@ var WAFFingerprints = []WAFFingerprint{
 		},
 	},
 	{
-		Name: "宝塔WAF",
+		Name:   "宝塔WAF",
 		Header: map[string]string{},
 		Body: []string{
 			"宝塔防火墙",

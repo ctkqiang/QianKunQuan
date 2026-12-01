@@ -1,6 +1,5 @@
 name: Build and Release
 
-
 permissions:
   contents: write
 
@@ -14,246 +13,221 @@ env:
   # 项目信息
   PROJECT_NAME: "乾坤圈"  # 中文项目名
   PROJECT_CODE: "QianKunQuan"  # 项目代码名
-  VERSION: ${{ github.ref_name }}
-  
-  # Go 配置
-  GO_VERSION: '1.21'
-  GOARCH: 'amd64'
-  
+
+  # Go 配置：与 go.mod 中的 go 版本保持一致
+  GO_VERSION: '1.25'
+
   # 输出目录
   OUTPUT_DIR: dist
 
 jobs:
+  test:
+    name: Test before release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: true
+
+      - name: go vet
+        run: go vet ./...
+
+      - name: go test
+        run: go test ./...
+
   build-matrix:
-    name: Build for ${{ matrix.os }}-${{ matrix.arch }}
-    runs-on: ${{ matrix.os }}
+    name: Build ${{ matrix.target }}
+    needs: test
+    runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
         include:
-          - os: ubuntu-latest
-            arch: amd64
-            binary_ext: ""
-            target: linux
-          - os: ubuntu-latest
-            arch: arm64
-            binary_ext: ""
-            target: linux-arm64
-          - os: macos-latest
-            arch: amd64
-            binary_ext: ""
-            target: darwin
-          - os: macos-latest
-            arch: arm64
-            binary_ext: ""
-            target: darwin-arm64
-          - os: windows-latest
-            arch: amd64
-            binary_ext: ".exe"
-            target: windows
-    
+          # 桌面/服务器
+          - { target: linux-amd64,   goos: linux,   goarch: amd64, ext: "" }
+          - { target: linux-arm64,   goos: linux,   goarch: arm64, ext: "" }
+          - { target: linux-armv7,   goos: linux,   goarch: arm,   goarm: "7", ext: "" }
+          - { target: darwin-amd64,  goos: darwin,  goarch: amd64, ext: "" }
+          - { target: darwin-arm64,  goos: darwin,  goarch: arm64, ext: "" }
+          - { target: windows-amd64, goos: windows, goarch: amd64, ext: ".exe" }
+          # Android / Termux（纯 Go SQLite，无需 cgo，因此可以交叉编译）
+          - { target: android-arm64, goos: android, goarch: arm64, ext: "" }
+          - { target: android-arm,   goos: android, goarch: arm,   goarm: "7", ext: "" }
+
     steps:
-    - name: Checkout code
-      uses: actions/checkout@v4
-      with:
-        fetch-depth: 0
-    
-    - name: Setup Go
-      uses: actions/setup-go@v4
-      with:
-        go-version: ${{ env.GO_VERSION }}
-        cache: true
-    
-    - name: Print build information
-      shell: bash
-      run: |
-        echo "🏗️  Building ${{ env.PROJECT_NAME }} (${{ env.PROJECT_CODE }})"
-        echo "📦 Version: ${{ env.VERSION }}"
-        echo "💻 OS: ${{ matrix.target }}"
-        echo "⚙️  Architecture: ${{ matrix.arch }}"
-        echo "📁 Output directory: ${{ env.OUTPUT_DIR }}"
-    
-    - name: Install dependencies
-      shell: bash
-      run: |
-        go mod download
-        go mod verify
-    
-    - name: Create output directory
-      shell: bash
-      run: |
-        mkdir -p ${{ env.OUTPUT_DIR }}
-    
-    - name: Build binary
-      shell: bash
-      run: |
-        # 设置输出文件名
-        BINARY_NAME="${{ env.PROJECT_CODE }}-${{ env.VERSION }}-${{ matrix.target }}-${{ matrix.arch }}${{ matrix.binary_ext }}"
-        
-        echo "🔨 Building: $BINARY_NAME"
-        
-        # 设置构建变量
-        if [[ "${{ matrix.target }}" == *"darwin"* ]]; then
-          GOOS="darwin"
-        elif [[ "${{ matrix.target }}" == *"windows"* ]]; then
-          GOOS="windows"
-        else
-          GOOS="linux"
-        fi
-        GOARCH=${{ matrix.arch }}
-        
-        # 执行构建
-        CGO_ENABLED=0 go build \
-          -trimpath \
-          -ldflags="\
-            -X 'main.Version=${{ env.VERSION }}' \
-            -X 'main.BuildTime=$(date -u "+%Y-%m-%d %H:%M:%S")' \
-            -X 'main.CommitHash=$(git rev-parse --short HEAD)' \
-            -s -w" \
-          -o "${{ env.OUTPUT_DIR }}/$BINARY_NAME" \
-          ./cmd
-        
-        echo "✅ Build completed: $BINARY_NAME"
-        
-        # 显示文件信息
-        ls -lh "${{ env.OUTPUT_DIR }}/$BINARY_NAME"
-    
-    - name: Upload artifact
-      uses: actions/upload-artifact@v4
-      with:
-        name: ${{ matrix.target }}-${{ matrix.arch }}
-        path: ${{ env.OUTPUT_DIR }}/
-        retention-days: 7
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: true
+
+      - name: Print build information
+        shell: bash
+        run: |
+          echo "🏗️  Building ${{ env.PROJECT_NAME }} (${{ env.PROJECT_CODE }})"
+          echo "💻 Target: ${{ matrix.goos }}/${{ matrix.goarch }}${{ matrix.goarm }}"
+          echo "📁 Output directory: ${{ env.OUTPUT_DIR }}"
+
+      - name: Resolve version
+        shell: bash
+        run: |
+          VERSION="${{ github.ref_name }}"
+          if [ -z "$VERSION" ] || [ "$VERSION" = "main" ]; then
+            VERSION="dev-$(git rev-parse --short HEAD)"
+          fi
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "📦 Version: $VERSION"
+
+      - name: Build binary
+        shell: bash
+        run: |
+          mkdir -p "${{ env.OUTPUT_DIR }}"
+
+          BINARY_NAME="${{ env.PROJECT_CODE }}-${VERSION}-${{ matrix.target }}${{ matrix.ext }}"
+
+          # CGO 关闭：modernc.org/sqlite 是纯 Go 实现，
+          # 关闭 CGO 的二进制在 Termux 上不需要 clang，也不会出现
+          # "Binary was compiled with 'CGO_ENABLED=0'" 的运行时错误。
+          export CGO_ENABLED=0
+          export GOOS="${{ matrix.goos }}"
+          export GOARCH="${{ matrix.goarch }}"
+          if [ -n "${{ matrix.goarm }}" ]; then
+            export GOARM="${{ matrix.goarm }}"
+          fi
+
+          go build \
+            -trimpath \
+            -ldflags="-s -w \
+              -X 'main.Version=${VERSION}' \
+              -X 'main.CommitHash=$(git rev-parse --short HEAD)' \
+              -X 'main.BuildTime=$(date -u '+%Y-%m-%dT%H:%M:%SZ')'" \
+            -o "${{ env.OUTPUT_DIR }}/$BINARY_NAME" \
+            ./cmd
+
+          echo "✅ Build completed: $BINARY_NAME"
+          ls -lh "${{ env.OUTPUT_DIR }}/$BINARY_NAME"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.target }}
+          path: ${{ env.OUTPUT_DIR }}/
+          retention-days: 7
 
   create-release:
     name: Create GitHub Release
     needs: build-matrix
     runs-on: ubuntu-latest
     if: startsWith(github.ref, 'refs/tags/v')
-    
-    steps:
-    - name: Download all artifacts
-      uses: actions/download-artifact@v4
-      with:
-        path: artifacts
-    
-    - name: List downloaded files
-      shell: bash
-      run: |
-        echo "📂 Downloaded artifacts:"
-        find artifacts -type f -name "*.exe" -o -name "*" | sort
-    
-    - name: Create release package
-      shell: bash
-      run: |
-        # 创建发行版目录
-        mkdir -p release
-        
-        # 复制所有构建文件到release目录
-        find artifacts -type f -exec cp {} release/ \;
-        
-        # 创建校验文件
-        cd release
-        echo "# ${{ env.PROJECT_NAME }} ${{ env.VERSION }}" > CHECKSUM.md
-        echo "## 构建信息" >> CHECKSUM.md
-        echo "- 版本: ${{ env.VERSION }}" >> CHECKSUM.md
-        echo "- 构建时间: $(date -u '+%Y-%m-%d %H:%M:%S UTC')" >> CHECKSUM.md
-        echo "- Git提交: $(git rev-parse --short HEAD)" >> CHECKSUM.md
-        echo "" >> CHECKSUM.md
-        echo "## 文件校验和 (SHA256)" >> CHECKSUM.md
-        echo "" >> CHECKSUM.md
-        
-        # 为每个文件生成校验和
-        for file in *; do
-          if [ -f "$file" ]; then
-            sha256sum "$file" >> SHA256SUMS.txt
-            echo "- \`$file\`" >> CHECKSUM.md
-            echo "  \`$(sha256sum "$file" | cut -d' ' -f1)\`" >> CHECKSUM.md
-          fi
-        done
-        
-        # 显示文件列表
-        echo "📦 Release files:"
-        ls -lh
-        
-        echo ""
-        echo "🔍 SHA256 checksums:"
-        cat SHA256SUMS.txt
-    
-    - name: Create GitHub Release
-      uses: softprops/action-gh-release@v1
-      with:
-        name: "🎉 ${{ env.PROJECT_NAME }} ${{ env.VERSION }}"
-        body: |
-          # 🛡️ ${{ env.PROJECT_NAME }} - 端口扫描与CVE检测工具
-          
-          ## 📋 版本信息
-          - **版本号**: ${{ env.VERSION }}
-          - **构建时间**: $(date -u '+%Y-%m-%d %H:%M:%S UTC')
-          - **Git提交**: $(git rev-parse --short HEAD)
-          
-          ## 📥 下载文件
-          请根据您的操作系统下载对应的可执行文件：
-          
-          ### 🐧 Linux
-          - **64位**: [${{ env.PROJECT_CODE }}-${{ env.VERSION }}-linux-amd64](./${{ env.PROJECT_CODE }}-${{ env.VERSION }}-linux-amd64)
-          - **ARM64**: [${{ env.PROJECT_CODE }}-${{ env.VERSION }}-linux-arm64](./${{ env.PROJECT_CODE }}-${{ env.VERSION }}-linux-arm64)
-          
-          ### 🍎 macOS
-          - **Intel芯片**: [${{ env.PROJECT_CODE }}-${{ env.VERSION }}-darwin-amd64](./${{ env.PROJECT_CODE }}-${{ env.VERSION }}-darwin-amd64)
-          - **Apple芯片**: [${{ env.PROJECT_CODE }}-${{ env.VERSION }}-darwin-arm64](./${{ env.PROJECT_CODE }}-${{ env.VERSION }}-darwin-arm64)
-          
-          ### 🪟 Windows
-          - **64位**: [${{ env.PROJECT_CODE }}-${{ env.VERSION }}-windows-amd64.exe](./${{ env.PROJECT_CODE }}-${{ env.VERSION }}-windows-amd64.exe)
-          
-          ## 🔍 文件校验
-          所有文件的SHA256校验和可在 [SHA256SUMS.txt](./SHA256SUMS.txt) 中查看。
-          
-          ## 🚀 使用说明
-          ```bash
-          # 下载对应版本
-          chmod +x ${{ env.PROJECT_CODE }}-${{ env.VERSION }}-linux-amd64
-          
-          # 基本使用
-          ./${{ env.PROJECT_CODE }}-${{ env.VERSION }}-linux-amd64 -target example.com
-          
-          # 查看帮助
-          ./${{ env.PROJECT_CODE }}-${{ env.VERSION }}-linux-amd64 -help
-          ```
-          
-          ## ✨ 功能特性
-          - ✅ 端口扫描（类似nmap）
-          - ✅ CVE漏洞检测
-          - ✅ 多线程并发扫描
-          - ✅ 支持多种输出格式（JSON/Text/CSV）
-          - ✅ 自动服务识别
-          - ✅ 版本号提取
-          
-          ## 🐛 报告问题
-          如发现问题，请在 [Issues](https://github.com/${{ github.repository }}/issues) 页面报告。
-          
-          ---
-          
-          *祝您使用愉快！*
-          
-        draft: false
-        prerelease: false
-        files: |
-          release/*
-      env:
-        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-  publish-homebrew:
-    name: Publish to Homebrew (Optional)
-    needs: create-release
-    runs-on: ubuntu-latest
-    if: startsWith(github.ref, 'refs/tags/v')
-    
     steps:
-    - name: Display info
-      shell: bash
-      run: |
-        echo "📦 Homebrew发布准备"
-        echo "🔗 Release URL: https://github.com/${{ github.repository }}/releases/tag/${{ env.VERSION }}"
-        
-    # 这里可以添加Homebrew tap发布的逻辑（如果需要）
-    # 通常需要创建formula并推送到homebrew-tap仓库
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Create release package
+        shell: bash
+        run: |
+          mkdir -p release
+          find artifacts -type f -exec cp {} release/ \;
+
+          # 附带 Termux/源码安装脚本
+          cp scripts/install-termux.sh release/ 2>/dev/null || true
+
+          cd release
+          : > SHA256SUMS.txt
+          for file in *; do
+            if [ -f "$file" ] && [ "$file" != "SHA256SUMS.txt" ]; then
+              sha256sum "$file" >> SHA256SUMS.txt
+            fi
+          done
+
+          echo "📦 Release files:"
+          ls -lh
+          echo "🔍 SHA256 checksums:"
+          cat SHA256SUMS.txt
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: "🎉 ${{ env.PROJECT_NAME }} ${{ github.ref_name }}"
+          body: |
+            # 🛡️ ${{ env.PROJECT_NAME }} - 端口扫描与 CVE 检测工具
+
+            ## 📋 版本信息
+            - **版本号**: ${{ github.ref_name }}
+            - **Git提交**: ${{ github.sha }}
+
+            ## 📥 下载文件
+
+            ### 🐧 Linux / 服务器
+            - **64位**: `${{ env.PROJECT_CODE }}-${{ github.ref_name }}-linux-amd64`
+            - **ARM64**: `${{ env.PROJECT_CODE }}-${{ github.ref_name }}-linux-arm64`
+            - **ARMv7**: `${{ env.PROJECT_CODE }}-${{ github.ref_name }}-linux-armv7`
+            - **Android/Termux ARM64**: `${{ env.PROJECT_CODE }}-${{ github.ref_name }}-android-arm64`
+            - **Android/Termux ARMv7**: `${{ env.PROJECT_CODE }}-${{ github.ref_name }}-android-arm`
+
+            ### 🍎 macOS
+            - **Intel**: `${{ env.PROJECT_CODE }}-${{ github.ref_name }}-darwin-amd64`
+            - **Apple Silicon**: `${{ env.PROJECT_CODE }}-${{ github.ref_name }}-darwin-arm64`
+
+            ### 🪟 Windows
+            - **64位**: `${{ env.PROJECT_CODE }}-${{ github.ref_name }}-windows-amd64.exe`
+
+            ## 📱 Termux 安装（手机端）
+
+            ```bash
+            # 方式一：直接下载 android 二进制
+            pkg install -y curl
+            curl -L -o $PREFIX/bin/qiankunquan \
+              https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/${{ env.PROJECT_CODE }}-${{ github.ref_name }}-android-arm64
+            chmod +x $PREFIX/bin/qiankunquan
+            qiankunquan env
+
+            # 方式二：从源码编译（无需 clang）
+            pkg install -y golang git
+            ./install-termux.sh
+            ```
+
+            ## 🔍 文件校验
+            SHA256 校验和见 `SHA256SUMS.txt`。
+
+            ## 🚀 快速使用
+
+            ```bash
+            qiankunquan scan -t example.com -p top100
+            qiankunquan full -t 192.168.1.0/24 --subdomain=false
+            qiankunquan env -f json
+            ```
+
+            ## ✨ 功能特性
+            - ✅ 端口扫描（common/top100/top1000/full 预设、CIDR/多目标）
+            - ✅ CVE 漏洞检测（纯 Go SQLite，无 CGO 依赖）
+            - ✅ Web 侦察 / 子域名枚举 / 攻击路径推荐 / 报告生成
+            - ✅ Termux 友好：数据目录自动适配 `$PREFIX/var/lib/qiankunquan`
+
+            ---
+
+            *祝您使用愉快！*
+          draft: false
+          prerelease: false
+          files: |
+            release/*
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

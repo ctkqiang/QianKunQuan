@@ -1,0 +1,53 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Vet, Format, Test, Build
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Show Go version
+        run: go version
+
+      - name: Check gofmt
+        run: |
+          unformatted="$(gofmt -l .)"
+          if [ -n "$unformatted" ]; then
+            echo "以下文件未通过 gofmt，请运行 make fmt:"
+            echo "$unformatted"
+            exit 1
+          fi
+
+      - name: go vet
+        run: go vet ./...
+
+      - name: go test
+        run: go test ./...
+
+      # CGO 必须关闭：发布版是无 CGO 的纯 Go 二进制，Termux 上无需 clang
+      - name: Build (CGO disabled)
+        run: CGO_ENABLED=0 go build -trimpath -o /tmp/qiankunquan ./cmd
+
+      - name: Smoke test (help / env)
+        run: |
+          /tmp/qiankunquan help >/dev/null
+          /tmp/qiankunquan env -f json | tee /tmp/env.json
