@@ -133,7 +133,11 @@ func (t *Theme) BadgeLow(s string) string { return t.Badge("\x1b[1;30m", bgGreen
 func (t *Theme) BadgeInfo(s string) string { return t.Badge(boldWhite, bgBlue, s) }
 
 // SeverityBadge 根据风险等级返回对应颜色的徽章。
+// 关闭颜色时退化为 [文本]，保证重定向到文件/管道时依然可读。
 func (t *Theme) SeverityBadge(level, text string) string {
+	if t == nil || !t.Enabled {
+		return "[" + text + "]"
+	}
 	switch level {
 	case "严重", "critical", "CRITICAL":
 		return t.BadgeCritical(text)

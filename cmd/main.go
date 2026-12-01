@@ -117,6 +117,12 @@ func handleScan(args []string) error {
 	}
 
 	formatter := cli.NewOutputFormatter(opt.OutputFormat, Version)
+	formatter.SetScanMeta(cli.ScanMeta{
+		PortRange: opt.PortRange,
+		Threads:   opt.Threads,
+		Timeout:   opt.Timeout,
+		Mode:      opt.Mode,
+	})
 	if err := formatter.PrintResults(results, opt.OutputFile); err != nil {
 		logger.Error("输出结果失败: %v", err)
 		return err
@@ -232,6 +238,10 @@ func scanOneTarget(host string, ports []int, opt *model.ScanOptions, cveDB *cved
 		HostStatus:     hostStatus,
 		ScanTime:       time.Since(startTime).String(),
 		Ports:          scanResults,
+		ScannedPorts:   len(ports),
+		OpenPorts:      openPorts,
+		FilteredPorts:  filteredPorts,
+		ClosedPorts:    closedPorts,
 	}, nil
 }
 
@@ -411,9 +421,15 @@ func fullScanTarget(host string, opt *cli.FullScanOptions, logger *utils.Logger)
 			resultsChan := portScanner.ConcurrentScan(scanAddr, ports)
 
 			var scanResults []model.PortResult
+			openCount, filteredCount := 0, 0
 			for result := range resultsChan {
 				if result.State == "open" || result.State == "filtered" {
 					result.RiskLevel = "低"
+					if result.State == "open" {
+						openCount++
+					} else {
+						filteredCount++
+					}
 					if result.State == "open" && cveDB != nil {
 						cves, err := cveDB.LookupCVEs(result.Service)
 						if err == nil && len(cves) > 0 {
@@ -430,10 +446,14 @@ func fullScanTarget(host string, opt *cli.FullScanOptions, logger *utils.Logger)
 			})
 
 			portScanResult = &model.ScanResult{
-				Target:     targetHost,
-				HostStatus: "在线",
-				ScanTime:   time.Since(startTime).String(),
-				Ports:      scanResults,
+				Target:        targetHost,
+				HostStatus:    "在线",
+				ScanTime:      time.Since(startTime).String(),
+				Ports:         scanResults,
+				ScannedPorts:  len(ports),
+				OpenPorts:     openCount,
+				FilteredPorts: filteredCount,
+				ClosedPorts:   len(ports) - openCount - filteredCount,
 			}
 			logger.Info("端口扫描完成，发现 %d 个开放/过滤端口", len(scanResults))
 		}

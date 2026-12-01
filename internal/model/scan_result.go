@@ -8,6 +8,12 @@ type ScanResult struct {
 	HostStatus     string       `json:"host_status"`
 	ScanTime       string       `json:"scan_time"`
 	Ports          []PortResult `json:"ports"`
+
+	// 端口计数（closed 端口不会进入 Ports，单独计数便于 UI/报告展示）
+	ScannedPorts  int `json:"scanned_ports,omitempty"`
+	OpenPorts     int `json:"open_ports,omitempty"`
+	FilteredPorts int `json:"filtered_ports,omitempty"`
+	ClosedPorts   int `json:"closed_ports,omitempty"`
 }
 
 type PortResult struct {

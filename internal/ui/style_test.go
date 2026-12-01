@@ -13,8 +13,8 @@ func TestThemeDisabledPassthrough(t *testing.T) {
 	if got := theme.BadgeCritical("严重"); got != "严重" {
 		t.Fatalf("Badge disabled = %q", got)
 	}
-	if got := theme.SeverityBadge("严重", "严重"); got != "严重" {
-		t.Fatalf("SeverityBadge disabled = %q", got)
+	if got := theme.SeverityBadge("严重", "严重"); got != "[严重]" {
+		t.Fatalf("SeverityBadge disabled should bracket text, got %q", got)
 	}
 }
 

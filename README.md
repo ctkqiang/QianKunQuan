@@ -333,26 +333,66 @@ QianKunQuan/
 
 ## 🎨 输出示例
 
-### 端口扫描输出
+### 端口扫描仪表盘（终端自适应宽度 + 颜色）
 
 ```
-📡 乾坤圈端口扫描器 2.0.0-redteam
-══════════════════════════════════════════════════════
-目标: 192.168.1.1
-状态: 在线 (192.168.1.1)
+  🪷 乾坤圈 · 端口侦察                                        2.0.0-redteam
+  ────────────────────────────────────────────────────────────────────────
 
-📊 端口状态统计: 开放(6) | 过滤(2) | 关闭(92)
+  目标  localhost                        耗时  2.49s
+  端口  common · 53 个                   并发  200 线程 · 3s 超时
+  状态  在线 (::1)                       模式  default
 
-🔍 端口扫描结果:
-────────────────────────────────────────────────────────
-端口      状态        服务          版本        CVE信息      风险等级
-22/tcp    🟢 开放     ssh           8.2p1       -            ⚪ -
-80/tcp    🟢 开放     http          1.1         -            ⚪ -
-443/tcp   🟢 开放     https         2.0         -            ⚪ -
-3306/tcp  🟢 开放     mysql         8.0.32      CVE-2023...  🔴 高
-6379/tcp  🟢 开放     redis         -           -            ⚪ -
-8080/tcp  🟢 开放     http-proxy    -           -            ⚪ -
+  开放 9  ·  过滤 0  ·  关闭 44  ·  漏洞 0  ·  风险 低
+  ███████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░  17% 开放率
+
+  ▎ 开放端口 · 9
+
+    ◆ 远程访问 (1)
+         22/tcp  ssh                 2.0                 ●
+                 SSH-2.0-OpenSSH_10.5
+
+    ◆ Web 服务 (2)
+       5000/tcp  flask               -                   ●
+       8080/tcp  http-proxy          1.1                 ●
+                 HTTP/1.1 501 Unsupported method ('GET') Server: BaseHTTP/0.6 …
+
+    ◆ 数据库 (4)
+       3306/tcp  mysql               9.7.1               ●
+       5432/tcp  postgresql          -                   ●
+       6379/tcp  redis               8.8.0               ●
+                 # Server redis_version:8.8.0
+       9200/tcp  elasticsearch       -                   ●
+
+    ◆ 文件共享 (1)
+        445/tcp  smb                 -                   ●
+
+    ◆ 基础设施 (1)
+         53/tcp  dns                 -                   ●
+
+  ────────────────────────────────────────────────────────────────────────
+  ✓ 未发现已知 CVE 漏洞
+  ↪ 下一步  qiankunquan vuln -s ssh,dns,smb,mysql
+  ↪ 深挖    qiankunquan scan -t localhost -p top1000 -f json -o result.json
 ```
+
+有 CVE 时端口行会变成风险徽章，并在下方展开前 3 条漏洞：
+
+```
+       6379/tcp  redis               8.8.0               严重
+                 ├─ CVE-2022-0543 · CVSS 10.0 · 严重 · Redis Lua sandbox escape
+                 └─ CVE-2021-41099 · CVSS 8.8 · 高 · Integer overflow in SETRANGE
+```
+
+界面相关环境变量：
+
+| 变量 | 作用 |
+|:---|:---|
+| `NO_COLOR` / `QKQ_COLOR=never` | 关闭颜色（默认在非 TTY 或 `TERM=dumb` 时自动关闭） |
+| `QKQ_COLOR=always` | 强制着色（如输出到 `less -R`） |
+| `QKQ_WIDTH=80` | 手动指定渲染宽度（默认按终端列数自动适配，58-200） |
+
+JSON / CSV 输出保持机器可读，不受 UI 影响。
 
 ### 漏洞利用索引输出
 
