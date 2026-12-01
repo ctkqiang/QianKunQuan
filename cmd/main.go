@@ -300,7 +300,7 @@ func handleFull(args []string) error {
 				defer cveDB.Close()
 			}
 
-			portScanner := scanner.NewPortScanner(3, opt.Threads, opt.Verbose)
+			portScanner := scanner.NewPortScanner(opt.Timeout, opt.Threads, opt.Verbose)
 			startTime := time.Now()
 			resultsChan := portScanner.ConcurrentScan(target, ports)
 

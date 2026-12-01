@@ -28,17 +28,17 @@ type ServiceInfo struct {
 }
 
 type CVEDetail struct {
-	CVEID       string   `json:"cve_id"`
-	CNVDID      string   `json:"cnvd_id,omitempty"`
-	CNNVDID     string   `json:"cnnvd_id,omitempty"`
-	Score       float64  `json:"score"`
-	Severity    string   `json:"severity"`
-	Summary     string   `json:"summary"`
-	References  []Link   `json:"references"`
-	ATTACK      []string `json:"attack_tactics,omitempty"`
-	HasPOC      bool     `json:"has_poc"`
-	HasEXP      bool     `json:"has_exp"`
-	POCLinks    []string `json:"poc_links,omitempty"`
+	CVEID      string   `json:"cve_id"`
+	CNVDID     string   `json:"cnvd_id,omitempty"`
+	CNNVDID    string   `json:"cnnvd_id,omitempty"`
+	Score      float64  `json:"score"`
+	Severity   string   `json:"severity"`
+	Summary    string   `json:"summary"`
+	References []Link   `json:"references"`
+	ATTACK     []string `json:"attack_tactics,omitempty"`
+	HasPOC     bool     `json:"has_poc"`
+	HasEXP     bool     `json:"has_exp"`
+	POCLinks   []string `json:"poc_links,omitempty"`
 }
 
 type Link struct {
@@ -56,29 +56,30 @@ type ScanOptions struct {
 	UpdateDB     bool
 	Verbose      bool
 	ScanMode     string
+	Mode         string
 }
 
 type WebScanResult struct {
-	Target       string            `json:"target"`
-	ScanTime     string            `json:"scan_time"`
-	URLs         []DirResult       `json:"urls"`
-	CMS          string            `json:"cms"`
-	CMSVersion   string            `json:"cms_version"`
-	WAF          string            `json:"waf"`
-	Server       string            `json:"server"`
-	TechStack    []string          `json:"tech_stack"`
-	Headers      map[string]string `json:"headers"`
-	Title        string            `json:"title"`
-	StatusCode   int               `json:"status_code"`
-	Subdomains   []SubdomainResult `json:"subdomains,omitempty"`
+	Target     string            `json:"target"`
+	ScanTime   string            `json:"scan_time"`
+	URLs       []DirResult       `json:"urls"`
+	CMS        string            `json:"cms"`
+	CMSVersion string            `json:"cms_version"`
+	WAF        string            `json:"waf"`
+	Server     string            `json:"server"`
+	TechStack  []string          `json:"tech_stack"`
+	Headers    map[string]string `json:"headers"`
+	Title      string            `json:"title"`
+	StatusCode int               `json:"status_code"`
+	Subdomains []SubdomainResult `json:"subdomains,omitempty"`
 }
 
 type DirResult struct {
-	URL        string `json:"url"`
-	Path       string `json:"path"`
-	StatusCode int    `json:"status_code"`
-	Length     int    `json:"length"`
-	Title      string `json:"title"`
+	URL         string `json:"url"`
+	Path        string `json:"path"`
+	StatusCode  int    `json:"status_code"`
+	Length      int    `json:"length"`
+	Title       string `json:"title"`
 	ContentType string `json:"content_type"`
 }
 
@@ -101,15 +102,15 @@ type AttackPath struct {
 }
 
 type RedTeamReport struct {
-	Target       string         `json:"target"`
-	ReportTime   time.Time      `json:"report_time"`
-	OverallRisk  string         `json:"overall_risk"`
-	Summary      ReportSummary  `json:"summary"`
-	PortScan     *ScanResult    `json:"port_scan,omitempty"`
-	WebScan      *WebScanResult `json:"web_scan,omitempty"`
-	AttackPaths  []AttackPath   `json:"attack_paths"`
-	CriticalHits []CriticalHit  `json:"critical_hits"`
-	Recommendations []string    `json:"recommendations"`
+	Target          string         `json:"target"`
+	ReportTime      time.Time      `json:"report_time"`
+	OverallRisk     string         `json:"overall_risk"`
+	Summary         ReportSummary  `json:"summary"`
+	PortScan        *ScanResult    `json:"port_scan,omitempty"`
+	WebScan         *WebScanResult `json:"web_scan,omitempty"`
+	AttackPaths     []AttackPath   `json:"attack_paths"`
+	CriticalHits    []CriticalHit  `json:"critical_hits"`
+	Recommendations []string       `json:"recommendations"`
 }
 
 type ReportSummary struct {
@@ -131,10 +132,10 @@ type CriticalHit struct {
 }
 
 type VulnRef struct {
-	CVEID    string
-	CNVDID   string
-	Type     string
-	POCLink  string
-	EXPLink  string
-	Tactics  []string
+	CVEID   string
+	CNVDID  string
+	Type    string
+	POCLink string
+	EXPLink string
+	Tactics []string
 }

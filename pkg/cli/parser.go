@@ -61,7 +61,12 @@ func (p *Parser) Parse() error {
 		return fmt.Errorf("未知命令: %s", cmdName)
 	}
 
-	return cmd.Handler(os.Args[2:])
+	if err := cmd.Handler(os.Args[2:]); err != nil {
+		// 子命令返回的错误必须展示给用户，否则参数错误会静默退出
+		fmt.Fprintf(os.Stderr, "[错误] %v\n", err)
+		return err
+	}
+	return nil
 }
 
 func (p *Parser) printBanner() {
@@ -121,10 +126,11 @@ func (p *Parser) ParseScanArgs(args []string) (*model.ScanOptions, error) {
 	var target string
 	var ports string
 	var mode string
+	var scanMode string
 
 	fs.StringVar(&target, "target", "", "目标IP/域名")
 	fs.StringVar(&target, "t", "", "目标IP/域名 (缩写)")
-	fs.StringVar(&ports, "ports", "common", "端口范围 (common/full/top100/top1000/1-65535/22,80,443)")
+	fs.StringVar(&ports, "ports", "common", "端口范围预设或列表 (common/top100/top1000/full/1-65535/22,80,443)")
 	fs.StringVar(&ports, "p", "common", "端口范围 (缩写)")
 	fs.StringVar(&mode, "mode", "default", "扫描模式: default/fast/sneaky/deep")
 	fs.StringVar(&mode, "m", "default", "扫描模式 (缩写)")
@@ -139,7 +145,7 @@ func (p *Parser) ParseScanArgs(args []string) (*model.ScanOptions, error) {
 	fs.BoolVar(&opt.Verbose, "verbose", false, "详细模式")
 	fs.BoolVar(&opt.Verbose, "v", false, "详细模式 (缩写)")
 	fs.BoolVar(&opt.UpdateDB, "update", false, "先更新CVE数据库再扫描")
-	fs.StringVar(&opt.ScanMode, "scan-mode", "tcp", "扫描方式: tcp/syn/udp")
+	fs.StringVar(&scanMode, "scan-mode", "tcp", "扫描方式: tcp (syn/udp 暂未实现)")
 
 	fs.Usage = func() {
 		fmt.Println("[端口扫描] scan")
@@ -150,16 +156,17 @@ func (p *Parser) ParseScanArgs(args []string) (*model.ScanOptions, error) {
 		fs.PrintDefaults()
 		fmt.Println()
 		fmt.Println("端口预设:")
-		fmt.Println("  common   常见端口 (~70个)")
-		fmt.Println("  top100   Nmap Top 100")
-		fmt.Println("  top1000  Nmap Top 1000")
+		fmt.Println("  common   常见服务端口 (~53个，默认)")
+		fmt.Println("  top100   最常见的 100 个 TCP 端口")
+		fmt.Println("  top1000  1-1024 全端口 + 常用高位端口")
 		fmt.Println("  full     全端口 (1-65535)")
+		fmt.Println("  也支持 22,80,443 或 1-1000 这类自定义写法")
 		fmt.Println()
-		fmt.Println("扫描模式:")
-		fmt.Println("  default  默认速度")
-		fmt.Println("  fast     快速模式 (高并发，牺牲精度)")
-		fmt.Println("  sneaky   隐蔽模式 (低速率，模拟正常流量)")
-		fmt.Println("  deep     深度模式 (慢扫描，含banner提取)")
+		fmt.Println("扫描模式 (可被显式 -T/-th 覆盖):")
+		fmt.Println("  default  默认: 超时3s / 200 线程")
+		fmt.Println("  fast     快速: 超时2s / 500 线程")
+		fmt.Println("  sneaky   隐蔽: 超时8s / 10 线程")
+		fmt.Println("  deep     深度: 超时5s / 100 线程")
 		fmt.Println()
 		fmt.Println("示例:")
 		fmt.Println("  qiankunquan scan -t 192.168.1.1 -p common")
@@ -175,9 +182,20 @@ func (p *Parser) ParseScanArgs(args []string) (*model.ScanOptions, error) {
 		return nil, fmt.Errorf("必须指定目标 (-t <目标>)")
 	}
 
+	if err := applyScanMode(&opt.Timeout, &opt.Threads, visitedFlags(fs), mode); err != nil {
+		return nil, err
+	}
+	if opt.Timeout < 1 {
+		return nil, fmt.Errorf("超时必须 >= 1 秒")
+	}
+	if opt.Threads < 1 || opt.Threads > 10000 {
+		return nil, fmt.Errorf("线程数必须在 1-10000 之间")
+	}
+
 	opt.Target = target
 	opt.PortRange = ports
-	opt.ScanMode = mode
+	opt.Mode = mode
+	opt.ScanMode = scanMode
 
 	return opt, nil
 }
@@ -475,10 +493,14 @@ func (p *Parser) ParseFullArgs(args []string) (*FullScanOptions, error) {
 	fs.StringVar(&opt.OutputFile, "o", "", "输出文件 (缩写)")
 	fs.StringVar(&opt.OutputFormat, "format", "html", "输出格式: html/json/markdown")
 	fs.StringVar(&opt.OutputFormat, "f", "html", "输出格式 (缩写)")
-	fs.StringVar(&opt.PortRange, "ports", "top1000", "端口范围")
+	fs.StringVar(&opt.PortRange, "ports", "top1000", "端口范围 (common/top100/top1000/full/自定义)")
 	fs.StringVar(&opt.PortRange, "p", "top1000", "端口范围 (缩写)")
 	fs.IntVar(&opt.Threads, "threads", 300, "并发线程数")
 	fs.IntVar(&opt.Threads, "th", 300, "并发线程数 (缩写)")
+	fs.IntVar(&opt.Timeout, "timeout", 3, "连接超时(秒)")
+	fs.IntVar(&opt.Timeout, "T", 3, "连接超时(秒) (缩写)")
+	fs.StringVar(&opt.Mode, "mode", "default", "扫描模式: default/fast/sneaky/deep")
+	fs.StringVar(&opt.Mode, "m", "default", "扫描模式 (缩写)")
 	fs.BoolVar(&opt.Subdomain, "subdomain", true, "子域名枚举")
 	fs.BoolVar(&opt.PortScan, "portscan", true, "端口扫描")
 	fs.BoolVar(&opt.WebScan, "web", true, "Web侦察")
@@ -509,6 +531,16 @@ func (p *Parser) ParseFullArgs(args []string) (*FullScanOptions, error) {
 
 	if opt.Target == "" {
 		return nil, fmt.Errorf("必须指定目标 (-t <目标>)")
+	}
+
+	if err := applyScanMode(&opt.Timeout, &opt.Threads, visitedFlags(fs), opt.Mode); err != nil {
+		return nil, err
+	}
+	if opt.Timeout < 1 {
+		return nil, fmt.Errorf("超时必须 >= 1 秒")
+	}
+	if opt.Threads < 1 || opt.Threads > 10000 {
+		return nil, fmt.Errorf("线程数必须在 1-10000 之间")
 	}
 
 	return opt, nil
@@ -553,13 +585,13 @@ type VulnOptions struct {
 }
 
 type AttackOptions struct {
-	Target      string
-	InputFile   string
-	OutputFile  string
+	Target       string
+	InputFile    string
+	OutputFile   string
 	OutputFormat string
-	Verbose     bool
-	Phase       string
-	ShowATTACK  bool
+	Verbose      bool
+	Phase        string
+	ShowATTACK   bool
 }
 
 type ReportOptions struct {
@@ -589,6 +621,8 @@ type FullScanOptions struct {
 	OutputFormat string
 	PortRange    string
 	Threads      int
+	Timeout      int
+	Mode         string
 	Subdomain    bool
 	PortScan     bool
 	WebScan      bool

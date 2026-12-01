@@ -100,28 +100,17 @@ func NewPortScanner(timeoutSec int, threads int, verbose bool) *PortScanner {
 	}
 }
 
-// ParsePortRange 解析端口范围
+// ParsePortRange 解析端口范围。
+// 支持内置预设（common/default、top100、top1000、all/full）以及
+// 逗号分隔的端口/端口段（例如 "22,80,1-1000"）。
 func (ps *PortScanner) ParsePortRange(portRange string) ([]int, error) {
-	if portRange == "" {
-		// 扫描常见端口
-		ports := model.CommonPortsList()
-		ps.logger.Info("未指定端口范围，将扫描 %d 个常见端口", len(ports))
-		return ports, nil
-	}
-
-	// 处理特殊关键字
-	if strings.ToLower(portRange) == "all" {
-		ps.logger.Info("扫描所有端口 (1-65535)")
-		var allPorts []int
-		for port := 1; port <= 65535; port++ {
-			allPorts = append(allPorts, port)
+	// 先匹配内置预设，避免 top100/top1000/full 被当成非法端口号
+	if ports, ok := ParsePortPreset(portRange); ok {
+		name := strings.ToLower(strings.TrimSpace(portRange))
+		if name == "" {
+			name = "common"
 		}
-		return allPorts, nil
-	}
-
-	if strings.ToLower(portRange) == "common" || strings.ToLower(portRange) == "default" {
-		ports := model.CommonPortsList()
-		ps.logger.Info("扫描常见端口 (%d个)", len(ports))
+		ps.logger.Info("端口预设 %s: 共 %d 个端口", name, len(ports))
 		return ports, nil
 	}
 
@@ -178,35 +167,7 @@ func (ps *PortScanner) ParsePortRange(portRange string) ([]int, error) {
 	}
 
 	// 去重并排序
-	return ps.removeDuplicatesAndSort(ports), nil
-}
-
-// 去重并排序函数
-func (ps *PortScanner) removeDuplicatesAndSort(ports []int) []int {
-	if len(ports) == 0 {
-		return ports
-	}
-
-	// 去重
-	seen := make(map[int]bool)
-	var uniquePorts []int
-	for _, port := range ports {
-		if !seen[port] {
-			seen[port] = true
-			uniquePorts = append(uniquePorts, port)
-		}
-	}
-
-	// 简单排序
-	for i := 0; i < len(uniquePorts)-1; i++ {
-		for j := i + 1; j < len(uniquePorts); j++ {
-			if uniquePorts[i] > uniquePorts[j] {
-				uniquePorts[i], uniquePorts[j] = uniquePorts[j], uniquePorts[i]
-			}
-		}
-	}
-
-	return uniquePorts
+	return dedupSort(ports), nil
 }
 
 // ScanPort 扫描单个端口 - 改进服务识别
