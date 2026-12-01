@@ -47,6 +47,13 @@
 
 ---
 
+## 🖥️ 界面预览
+
+![乾坤圈端口扫描仪表盘](docs/demo.png)
+
+> `qiankunquan scan -t localhost -p common` 的真实输出：
+> 终端自适应宽度、颜色、按服务语义分组，并按需展示 banner / CVE 详情。
+
 ## ✨ 核心功能
 
 ### 🔍 侦察模块
