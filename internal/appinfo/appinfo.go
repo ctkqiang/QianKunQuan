@@ -10,23 +10,26 @@ import (
 	"time"
 
 	"QianKunQuan/internal/appdir"
+	"QianKunQuan/internal/netutil"
 )
 
 // Info 是环境信息快照。
 type Info struct {
-	Version        string `json:"version"`
-	Commit         string `json:"commit,omitempty"`
-	BuildTime      string `json:"build_time,omitempty"`
-	GoVersion      string `json:"go_version"`
-	OS             string `json:"os"`
-	Arch           string `json:"arch"`
-	Termux         bool   `json:"termux"`
-	DataDir        string `json:"data_dir"`
-	DataDirSource  string `json:"data_dir_source"`
-	DatabasePath   string `json:"database_path"`
-	DatabaseExists bool   `json:"database_exists"`
-	DatabaseSize   int64  `json:"database_size_bytes"`
-	Timestamp      string `json:"timestamp"`
+	Version           string `json:"version"`
+	Commit            string `json:"commit,omitempty"`
+	BuildTime         string `json:"build_time,omitempty"`
+	GoVersion         string `json:"go_version"`
+	OS                string `json:"os"`
+	Arch              string `json:"arch"`
+	Termux            bool   `json:"termux"`
+	DataDir           string `json:"data_dir"`
+	DataDirSource     string `json:"data_dir_source"`
+	DatabasePath      string `json:"database_path"`
+	DatabaseExists    bool   `json:"database_exists"`
+	DatabaseSize      int64  `json:"database_size_bytes"`
+	ResolvConf        string `json:"resolv_conf,omitempty"`
+	ResolvConfServers int    `json:"resolv_conf_servers,omitempty"`
+	Timestamp         string `json:"timestamp"`
 }
 
 // BuildInfo 由 main 包的 ldflags 变量填充。
@@ -53,6 +56,10 @@ func Collect(build BuildInfo, dataDirFlag string) Info {
 		DatabasePath:  dbPath,
 		Timestamp:     time.Now().Format(time.RFC3339),
 	}
+
+	servers, confPath := netutil.ResolvConfServers()
+	info.ResolvConf = confPath
+	info.ResolvConfServers = len(servers)
 
 	if stat, err := os.Stat(dbPath); err == nil {
 		info.DatabaseExists = true

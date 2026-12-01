@@ -133,6 +133,8 @@ qiankunquan scan -t 127.0.0.1 -p top100
 - 不需要 clang，`CGO_ENABLED=0` 即可完整工作；
 - 数据默认落在 `$PREFIX/var/lib/qiankunquan`，不占共享存储；
 - 手机 CPU 弱，建议 `-p top100` 或 `-p common`，并把线程数降到 `-th 50`；
+- 内置 DNS 回退：系统解析失败时自动改用 `$PREFIX/etc/resolv.conf`（可用
+  `QIANXUNQUAN_RESOLV_CONF` 指定），并用解析到的 IP 扫描；
 - 详细说明见 [docs/TERMUX.md](docs/TERMUX.md)。
 
 ### 文档

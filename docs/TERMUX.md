@@ -33,10 +33,10 @@ cd QianKunQuan
 3. 编译并安装到 `$PREFIX/bin/qiankunquan`（可直接在任意目录执行）；
 4. 最后执行一次 `qiankunquan env` 做自检。
 
-> **推荐源码编译的原因**：Termux 的 Go 工具链针对 Android 的 `resolv.conf`
-> 做过适配，域名解析正常；而用官方/自建 Release 的 `android-arm64`
-> 二进制是上游 Go 编译的纯 Go 解析器，Android 上通常没有 `/etc/resolv.conf`，
-> **域名可能解析失败**（详见第 5 节）。用 IP 目标扫描则不受影响。
+> **为什么推荐源码编译**：Termux 的 Go 工具链对 Android 的
+> `resolv.conf` 做过适配，域名解析开箱可用；Release 里的 `android-arm64`
+> 是上游 Go 编译的，Android 通常没有 `/etc/resolv.conf`，域名解析可能失败。
+> 当前版本已内置 DNS 回退（见 5.2），但源码编译仍然最稳。
 
 ### 方式二：下载 Release 二进制
 
@@ -140,22 +140,46 @@ qiankunquan --version   # 确认版本与构建信息
 
 ### 5.2 域名解析失败 / 扫描结果全是“关闭”
 
+先看 `env` 里的 DNS 配置：
+
 ```bash
-# 1. 确认 DNS 是否正常
-ping -c1 example.com
-getprop | grep dns     # 查看 Android 的 DNS 配置
-
-# 2. 用 IP 目标先验证工具本身
-qiankunquan scan -t 223.5.5.5 -p 53 -T 3
-
-# 3. 如果只有域名不行：
-#    在 Termux 内用源码重新编译（见第 2 节方式一），
-#    Termux 的 Go 工具链会读 $PREFIX/etc/resolv.conf，DNS 正常。
+qiankunquan env | grep -E "DNS|数据目录"
 ```
 
-Releases 里的 `android-arm64` 二进制使用上游 Go 的纯 Go 解析器，
-读取的是 `/etc/resolv.conf`；Android 一般没有该文件，所以域名解析可能失败。
-用 IP 目标或改用源码编译即可绕过。
+当前版本的解析顺序：
+
+1. 系统解析（Go 的 `net.LookupHost`）；
+2. 系统失败时，依次尝试 `$QIANXUNQUAN_RESOLV_CONF`、
+   `$PREFIX/etc/resolv.conf`、`/etc/resolv.conf` 中的 `nameserver`，
+   用纯 Go 解析器重试；
+3. 备用解析成功后，扫描直接用解析到的 IP，结果里仍显示域名。
+
+如果两步都失败，日志会给出 `DNS 解析失败 ...` 警告。手动补一个 DNS 配置：
+
+```bash
+# 查看 Android 实际使用的 DNS
+getprop | grep -i dns
+
+# 写进 Termux 的 resolv.conf（推荐填写上面查到的 DNS 或公共 DNS）
+mkdir -p $PREFIX/etc
+echo 'nameserver 223.5.5.5' > $PREFIX/etc/resolv.conf
+echo 'nameserver 1.1.1.1'   >> $PREFIX/etc/resolv.conf
+
+qiankunquan scan -t example.com -p top100 -v
+```
+
+也可以显式指定配置文件：
+
+```bash
+QIANXUNQUAN_RESOLV_CONF=/sdcard/Download/resolv.conf \
+  qiankunquan scan -t example.com -p top100
+```
+
+仍然不行时，用 IP 目标先验证工具本身：
+
+```bash
+qiankunquan scan -t 223.5.5.5 -p 53 -T 3
+```
 
 ### 5.3 数据写到了哪里？为什么 CVE 一直为空？
 

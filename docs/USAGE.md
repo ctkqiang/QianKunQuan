@@ -237,3 +237,8 @@ qiankunquan --version                             # 版本 + 构建信息
 
 **Q: Termux 上怎么安装？**
 见 [TERMUX.md](TERMUX.md)，或直接 `./scripts/install-termux.sh`。
+
+**Q: 域名解析失败怎么办？**
+`qiankunquan env` 会显示当前使用的 DNS 配置；程序会回退到
+`$PREFIX/etc/resolv.conf`（详见 TERMUX.md 5.2，
+也可用 `QIANXUNQUAN_RESOLV_CONF` 显式指定）。

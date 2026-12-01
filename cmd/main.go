@@ -17,6 +17,7 @@ import (
 	"QianKunQuan/internal/cvedb"
 	"QianKunQuan/internal/exploit"
 	"QianKunQuan/internal/model"
+	"QianKunQuan/internal/netutil"
 	"QianKunQuan/internal/report"
 	"QianKunQuan/internal/scanner"
 	"QianKunQuan/internal/target"
@@ -132,9 +133,20 @@ func handleScan(args []string) error {
 func scanOneTarget(host string, ports []int, opt *model.ScanOptions, cveDB *cvedb.CVEDatabase, logger *utils.Logger) (model.ScanResult, error) {
 	targetHost := extractHostname(host)
 
+	// 域名解析：系统解析失败时改用 resolv.conf 备用解析（Termux/Android 必需），
+	// 并用解析到的 IP 扫描，避免 dial 阶段再次依赖系统解析。
+	scanAddr := targetHost
 	var ips []string
-	if addrs, err := net.LookupHost(targetHost); err == nil {
-		ips = addrs
+	lookup, lookupErr := netutil.LookupHost(targetHost)
+	switch {
+	case lookupErr == nil && len(lookup.IPs) > 0:
+		ips = lookup.IPs
+		if lookup.Source != "system" {
+			scanAddr = ips[0]
+			logger.Warn("系统 DNS 解析失败，已改用 %s 解析: %s -> %s", lookup.Source, targetHost, scanAddr)
+		}
+	default:
+		logger.Warn("DNS 解析失败 (%s): %v；可设置 $PREFIX/etc/resolv.conf 或改用 IP 目标", targetHost, lookupErr)
 	}
 
 	if opt.Verbose {
@@ -149,7 +161,7 @@ func scanOneTarget(host string, ports []int, opt *model.ScanOptions, cveDB *cved
 	portScanner := scanner.NewPortScanner(opt.Timeout, opt.Threads, opt.Verbose)
 
 	startTime := time.Now()
-	resultsChan := portScanner.ConcurrentScan(targetHost, ports)
+	resultsChan := portScanner.ConcurrentScan(scanAddr, ports)
 
 	var allResults []model.PortResult
 	var openPorts, filteredPorts, closedPorts int
@@ -388,9 +400,15 @@ func fullScanTarget(host string, opt *cli.FullScanOptions, logger *utils.Logger)
 				defer cveDB.Close()
 			}
 
+			scanAddr := targetHost
+			if lookup, err := netutil.LookupHost(targetHost); err == nil && len(lookup.IPs) > 0 && lookup.Source != "system" {
+				scanAddr = lookup.IPs[0]
+				logger.Warn("系统 DNS 解析失败，端口扫描改用 %s -> %s", lookup.Source, scanAddr)
+			}
+
 			portScanner := scanner.NewPortScanner(opt.Timeout, opt.Threads, opt.Verbose)
 			startTime := time.Now()
-			resultsChan := portScanner.ConcurrentScan(targetHost, ports)
+			resultsChan := portScanner.ConcurrentScan(scanAddr, ports)
 
 			var scanResults []model.PortResult
 			for result := range resultsChan {
@@ -773,6 +791,11 @@ func handleEnv(args []string) error {
 	fmt.Printf("平台: %s/%s\n", info.OS, info.Arch)
 	fmt.Printf("Termux: %v\n", info.Termux)
 	fmt.Printf("数据目录: %s (来源: %s)\n", info.DataDir, info.DataDirSource)
+	if info.ResolvConf != "" {
+		fmt.Printf("DNS 配置: %s (%d 个 nameserver)\n", info.ResolvConf, info.ResolvConfServers)
+	} else {
+		fmt.Printf("DNS 配置: 未找到 resolv.conf（可用 QIANXUNQUAN_RESOLV_CONF 指定）\n")
+	}
 	fmt.Printf("数据库: %s\n", info.DatabasePath)
 	if info.DatabaseExists {
 		fmt.Printf("数据库大小: %d 字节\n", info.DatabaseSize)
