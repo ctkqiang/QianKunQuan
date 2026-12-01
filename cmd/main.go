@@ -21,6 +21,7 @@ import (
 	"QianKunQuan/internal/report"
 	"QianKunQuan/internal/scanner"
 	"QianKunQuan/internal/target"
+	"QianKunQuan/internal/ui"
 	"QianKunQuan/internal/utils"
 	"QianKunQuan/pkg/cli"
 )
@@ -99,12 +100,21 @@ func handleScan(args []string) error {
 		defer cveDB.Close()
 	}
 
+	progress := newScanProgress(opt)
+	if progress != nil {
+		defer progress.Done()
+	}
+
 	results := make([]model.ScanResult, 0, len(hosts))
 	for idx, host := range hosts {
+		label := host
 		if len(hosts) > 1 {
-			logger.Info("[%d/%d] 扫描 %s", idx+1, len(hosts), host)
+			label = fmt.Sprintf("%s [%d/%d]", host, idx+1, len(hosts))
+			if progress == nil {
+				logger.Info("[%d/%d] 扫描 %s", idx+1, len(hosts), host)
+			}
 		}
-		result, err := scanOneTarget(host, ports, opt, cveDB, logger)
+		result, err := scanOneTarget(host, ports, opt, cveDB, logger, progress, label)
 		if err != nil {
 			logger.Warn("扫描 %s 失败: %v", host, err)
 			continue
@@ -136,7 +146,7 @@ func handleScan(args []string) error {
 }
 
 // scanOneTarget 完成单台主机的端口扫描与 CVE 匹配。
-func scanOneTarget(host string, ports []int, opt *model.ScanOptions, cveDB *cvedb.CVEDatabase, logger *utils.Logger) (model.ScanResult, error) {
+func scanOneTarget(host string, ports []int, opt *model.ScanOptions, cveDB *cvedb.CVEDatabase, logger *utils.Logger, progress *ui.Progress, label string) (model.ScanResult, error) {
 	targetHost := extractHostname(host)
 
 	// 域名解析：系统解析失败时改用 resolv.conf 备用解析（Termux/Android 必需），
@@ -166,6 +176,11 @@ func scanOneTarget(host string, ports []int, opt *model.ScanOptions, cveDB *cved
 
 	portScanner := scanner.NewPortScanner(opt.Timeout, opt.Threads, opt.Verbose)
 
+	if progress != nil {
+		progress.Start(label, len(ports))
+		defer progress.Done()
+	}
+
 	startTime := time.Now()
 	resultsChan := portScanner.ConcurrentScan(scanAddr, ports)
 
@@ -193,6 +208,14 @@ func scanOneTarget(host string, ports []int, opt *model.ScanOptions, cveDB *cved
 		case "closed":
 			closedPorts++
 		}
+
+		if progress != nil {
+			progress.Tick(openPorts)
+		}
+	}
+
+	if progress != nil {
+		progress.Done()
 	}
 
 	if opt.Verbose {
@@ -417,6 +440,10 @@ func fullScanTarget(host string, opt *cli.FullScanOptions, logger *utils.Logger)
 			}
 
 			portScanner := scanner.NewPortScanner(opt.Timeout, opt.Threads, opt.Verbose)
+			fullProgress := newProgress(opt.Verbose)
+			if fullProgress != nil {
+				fullProgress.Start(targetHost, len(ports))
+			}
 			startTime := time.Now()
 			resultsChan := portScanner.ConcurrentScan(scanAddr, ports)
 
@@ -439,6 +466,13 @@ func fullScanTarget(host string, opt *cli.FullScanOptions, logger *utils.Logger)
 					}
 					scanResults = append(scanResults, result)
 				}
+				if fullProgress != nil {
+					fullProgress.Tick(openCount)
+				}
+			}
+
+			if fullProgress != nil {
+				fullProgress.Done()
 			}
 
 			sort.Slice(scanResults, func(i, j int) bool {
@@ -867,6 +901,37 @@ Termux: %v
 数据目录: %s (来源: %s)`,
 		info.Version, commit, buildTime, info.GoVersion,
 		info.OS, info.Arch, info.Termux, info.DataDir, info.DataDirSource)
+}
+
+// newScanProgress 按输出格式/是否 TTY/详细模式决定是否启用实时进度行。
+func newScanProgress(opt *model.ScanOptions) *ui.Progress {
+	format := strings.ToLower(strings.TrimSpace(opt.OutputFormat))
+	if format != "" && format != "text" {
+		return nil
+	}
+	if opt.OutputFile != "" {
+		return nil
+	}
+	return newProgress(opt.Verbose)
+}
+
+// newProgress 创建一个终端进度行；非 TTY 或详细模式返回 nil（不输出）。
+// QKQ_PROGRESS=always/never 可强制开关。
+func newProgress(verbose bool) *ui.Progress {
+	if verbose {
+		return nil
+	}
+	enabled := ui.IsTerminal(os.Stdout)
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("QKQ_PROGRESS"))) {
+	case "always", "1", "true", "yes", "on":
+		enabled = true
+	case "never", "0", "false", "no", "off":
+		enabled = false
+	}
+	if !enabled {
+		return nil
+	}
+	return ui.NewProgress(os.Stdout, ui.DetectWidth(), true)
 }
 
 // handleEnv 输出运行环境信息，方便 Termux/手机端排障。
