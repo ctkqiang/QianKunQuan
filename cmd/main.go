@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"QianKunQuan/internal/appdir"
+	"QianKunQuan/internal/appinfo"
 	"QianKunQuan/internal/attackpath"
 	"QianKunQuan/internal/cvedb"
 	"QianKunQuan/internal/exploit"
@@ -23,7 +24,14 @@ import (
 	"QianKunQuan/pkg/cli"
 )
 
-var Version = "2.0.0-redteam"
+var (
+	// Version 由 -ldflags "-X main.Version=..." 注入
+	Version = "2.0.0-redteam"
+	// CommitHash 由 CI 注入
+	CommitHash = ""
+	// BuildTime 由 CI 注入
+	BuildTime = ""
+)
 
 func main() {
 	parser := cli.NewParser()
@@ -36,6 +44,9 @@ func main() {
 	parser.Register("attack", "攻击路径推荐", handleAttack)
 	parser.Register("report", "红队报告生成", handleReport)
 	parser.Register("update", "更新漏洞数据库", handleUpdate)
+	parser.Register("env", "显示运行环境与数据目录", handleEnv)
+
+	parser.SetVersionInfo(versionDetails)
 
 	if err := parser.Parse(); err != nil {
 		os.Exit(1)
@@ -697,6 +708,77 @@ func handleUpdate(args []string) error {
 	}
 
 	logger.Info("[完成] 所有数据库更新完成")
+	return nil
+}
+
+// versionDetails 渲染版本与构建信息（--version / version）。
+func versionDetails() string {
+	info := appinfo.Collect(appinfo.BuildInfo{
+		Version:   Version,
+		Commit:    CommitHash,
+		BuildTime: BuildTime,
+	}, "")
+
+	commit := info.Commit
+	if commit == "" {
+		commit = "unknown"
+	}
+	buildTime := info.BuildTime
+	if buildTime == "" {
+		buildTime = "unknown"
+	}
+
+	return fmt.Sprintf(`版本: %s
+构建提交: %s
+构建时间: %s
+Go 版本: %s
+平台: %s/%s
+Termux: %v
+数据目录: %s (来源: %s)`,
+		info.Version, commit, buildTime, info.GoVersion,
+		info.OS, info.Arch, info.Termux, info.DataDir, info.DataDirSource)
+}
+
+// handleEnv 输出运行环境信息，方便 Termux/手机端排障。
+func handleEnv(args []string) error {
+	parser := cli.NewParser()
+	opt, err := parser.ParseEnvArgs(args)
+	if err != nil {
+		return err
+	}
+
+	info := appinfo.Collect(appinfo.BuildInfo{
+		Version:   Version,
+		Commit:    CommitHash,
+		BuildTime: BuildTime,
+	}, opt.DataDir)
+
+	if strings.ToLower(opt.OutputFormat) == "json" {
+		data, err := json.MarshalIndent(info, "", "  ")
+		if err != nil {
+			return err
+		}
+		fmt.Println(string(data))
+		return nil
+	}
+
+	fmt.Printf("版本: %s\n", info.Version)
+	if info.Commit != "" {
+		fmt.Printf("构建提交: %s\n", info.Commit)
+	}
+	if info.BuildTime != "" {
+		fmt.Printf("构建时间: %s\n", info.BuildTime)
+	}
+	fmt.Printf("Go 版本: %s\n", info.GoVersion)
+	fmt.Printf("平台: %s/%s\n", info.OS, info.Arch)
+	fmt.Printf("Termux: %v\n", info.Termux)
+	fmt.Printf("数据目录: %s (来源: %s)\n", info.DataDir, info.DataDirSource)
+	fmt.Printf("数据库: %s\n", info.DatabasePath)
+	if info.DatabaseExists {
+		fmt.Printf("数据库大小: %d 字节\n", info.DatabaseSize)
+	} else {
+		fmt.Printf("数据库状态: 尚未初始化（首次运行时会自动创建）\n")
+	}
 	return nil
 }
 

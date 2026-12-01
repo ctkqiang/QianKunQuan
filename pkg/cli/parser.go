@@ -18,6 +18,13 @@ type Command struct {
 type Parser struct {
 	Options  model.ScanOptions
 	commands map[string]*Command
+	// versionText 由 main 注入，用于打印版本与构建信息
+	versionText func() string
+}
+
+// SetVersionInfo 注入版本信息渲染函数。
+func (p *Parser) SetVersionInfo(fn func() string) {
+	p.versionText = fn
 }
 
 func NewParser() *Parser {
@@ -50,6 +57,9 @@ func (p *Parser) Parse() error {
 
 	if cmdName == "-v" || cmdName == "-version" || cmdName == "--version" || cmdName == "version" {
 		p.printBanner()
+		if p.versionText != nil {
+			fmt.Println(p.versionText())
+		}
 		os.Exit(0)
 	}
 
@@ -105,6 +115,8 @@ func (p *Parser) printMainHelp() {
 	fmt.Println()
 	fmt.Println("  系统类:")
 	fmt.Println("    update       更新漏洞数据库")
+	fmt.Println("    env          显示运行环境、数据目录与构建信息（Termux 排障）")
+	fmt.Println("    version      显示版本与构建信息")
 	fmt.Println("    help         显示帮助信息")
 	fmt.Println()
 	fmt.Println("[快速示例]")
@@ -553,6 +565,38 @@ func (p *Parser) ParseFullArgs(args []string) (*FullScanOptions, error) {
 	return opt, nil
 }
 
+// ParseEnvArgs 解析 env 子命令参数。
+func (p *Parser) ParseEnvArgs(args []string) (*EnvOptions, error) {
+	fs := flag.NewFlagSet("env", flag.ExitOnError)
+	opt := &EnvOptions{}
+
+	fs.StringVar(&opt.DataDir, "data-dir", "", "数据目录 (默认 Termux: $PREFIX/var/lib/qiankunquan)")
+	fs.StringVar(&opt.OutputFormat, "format", "text", "输出格式: text/json")
+	fs.StringVar(&opt.OutputFormat, "f", "text", "输出格式 (缩写)")
+
+	fs.Usage = func() {
+		fmt.Println("[运行环境] env")
+		fmt.Println()
+		fmt.Println("用法: qiankunquan env [选项]")
+		fmt.Println()
+		fmt.Println("输出 Go 版本、目标平台、Termux 判定、数据目录来源、数据库位置等，")
+		fmt.Println("用于在 Termux/手机端排查“数据写到哪了”“为什么没有 CVE 数据”。")
+		fmt.Println()
+		fmt.Println("选项:")
+		fs.PrintDefaults()
+		fmt.Println()
+		fmt.Println("示例:")
+		fmt.Println("  qiankunquan env")
+		fmt.Println("  qiankunquan env -f json")
+		fmt.Println("  qiankunquan env --data-dir /sdcard/qkq-data")
+	}
+
+	if err := fs.Parse(args); err != nil {
+		return nil, err
+	}
+	return opt, nil
+}
+
 type WebScanOptions struct {
 	URL          string
 	DirScan      bool
@@ -611,6 +655,11 @@ type ReportOptions struct {
 	Assessor     string
 	FullScan     bool
 	Verbose      bool
+}
+
+type EnvOptions struct {
+	DataDir      string
+	OutputFormat string
 }
 
 type UpdateOptions struct {
