@@ -1,141 +1,239 @@
-# QianKunQuan - 使用说明
+# 乾坤圈 QianKunQuan - 使用说明
 
-## 基本用法
+> 本文档对应当前版本（2.0.x 子命令架构）。旧的 `./QianKunQuan -target ...`
+> 单命令写法已经废弃，请使用 `qiankunquan <子命令> [选项]`。
+>
+> 手机端请看 [TERMUX.md](TERMUX.md)。
 
-### 1. 快速扫描（常见端口）
+---
+
+## 1. 命令总览
+
+```
+qiankunquan <命令> [选项]
+
+侦察类:
+  scan         端口扫描与服务识别
+  web          Web 应用侦察（目录爆破 + CMS 识别 + WAF 检测）
+  subdomain    子域名枚举
+  full         全量侦察（子域名 + 端口 + Web + 攻击路径 + 报告）
+
+利用类:
+  vuln         漏洞利用索引（按服务/CVE/CNVD/CMS 查 POC/EXP）
+  attack       攻击路径推荐（基于扫描结果生成攻击向量）
+
+输出类:
+  report       生成红队评估报告（HTML / Markdown）
+
+系统类:
+  update       更新漏洞数据库
+  env          显示运行环境、数据目录与构建信息
+  version      显示版本与构建信息
+  help         显示帮助
+```
+
+任何子命令都可以用 `-h` 查看自己的选项：
+
 ```bash
-# 扫描目标主机的常见端口（默认）
-./QianKunQuan -target "example.com"
-
-# 扫描IP地址的常见端口
-./QianKunQuan -target "192.168.1.1"
+qiankunquan scan -h
+qiankunquan full -h
 ```
 
-### 2. 指定端口范围
+---
+
+## 2. scan：端口扫描
+
 ```bash
-# 扫描单个端口
-./QianKunQuan -target "example.com" -ports 80
-
-# 扫描多个端口
-./QianKunQuan -target "example.com" -ports "80,443,8080"
-
-# 扫描端口范围
-./QianKunQuan -target "example.com" -ports "1-1000"
-
-# 扫描所有端口（1-65535）
-./QianKunQuan -target "example.com" -ports "all"
-
-# 组合使用
-./QianKunQuan -target "example.com" -ports "22,80,443,8000-9000"
+qiankunquan scan -t <目标> [选项]
 ```
 
-### 3. 高级选项
+| 选项 | 说明 |
+|:---|:---|
+| `-t, --target` | 目标：主机 / 域名 / URL / CIDR / IP 段 / 逗号组合（必填） |
+| `-p, --ports` | 端口预设或列表，默认 `common` |
+| `-m, --mode` | `default` / `fast` / `sneaky` / `deep` |
+| `-T, --timeout` | 连接超时（秒），默认 3，优先于模式 |
+| `-th, --threads` | 并发线程，默认 200，优先于模式 |
+| `--max-hosts` | CIDR/多目标展开上限，默认 1024 |
+| `-o, --output` | 输出文件 |
+| `-f, --format` | `text` / `json` / `csv` |
+| `-v, --verbose` | 详细模式 |
+| `--update` | 扫描前先更新 CVE 数据库 |
+| `--data-dir` | 数据目录（数据库位置） |
+
+### 端口预设
+
+| 预设 | 说明 |
+|:---|:---|
+| `common` | 常见服务端口（~53 个，默认） |
+| `top100` | 最常见的 100 个 TCP 端口 |
+| `top1000` | 1-1024 全端口 + 常用高位端口（1104 个） |
+| `full` / `all` | 1-65535 |
+| `22,80,443` | 自定义 |
+| `1-1000` | 区间 |
+
+### 目标写法
+
 ```bash
-# 调整超时时间（秒）
-./QianKunQuan -target "example.com" -timeout 5
-
-# 调整并发线程数
-./QianKunQuan -target "example.com" -threads 200
-
-# 详细模式，显示扫描过程
-./QianKunQuan -target "example.com" -verbose
-
-# 更新CVE数据库
-./QianKunQuan -update
+qiankunquan scan -t example.com -p top100            # 域名
+qiankunquan scan -t 192.168.1.10 -p 22,80,443        # 单 IP
+qiankunquan scan -t 192.168.1.0/24 -p common         # CIDR（256 台）
+qiankunquan scan -t 10.0.0.10-20 -p 22               # IP 段
+qiankunquan scan -t "10.0.0.1,example.com" -p 80     # 多目标
+qiankunquan scan -t https://example.com/app -p 443   # URL（自动取主机名）
 ```
 
-### 4. 输出格式
+已展开的主机会逐个扫描，结果按目标分段输出；多目标 + `-f json` 输出数组，
+单目标仍输出单个对象（兼容旧脚本）。
+
+### 示例
+
 ```bash
-# 文本格式（默认）
-./QianKunQuan -target "example.com" -format text
+# 常见端口 + 详细模式
+qiankunquan scan -t 192.168.1.1 -v
 
-# JSON格式
-./QianKunQuan -target "example.com" -format json
+# Top1000，快速模式
+qiankunquan scan -t example.com -p top1000 -m fast
 
-# CSV格式
-./QianKunQuan -target "example.com" -format csv
+# 输出 JSON 文件
+qiankunquan scan -t target.com -o result.json -f json
 
-# 保存到文件
-./QianKunQuan -target "example.com" -output "scan_result.json" -format json
-./QianKunQuan -target "example.com" -output "scan_result.txt" -format text
+# JSON 直接管道给 jq（日志已改为 stderr）
+qiankunquan scan -t target.com -f json | jq '.ports[] | select(.state=="open")'
 ```
 
-## 参数详解
+---
 
-| 参数 | 简写 | 说明 | 默认值 |
-|------|------|------|--------|
-| `-target` | 无 | 目标IP地址或域名（必填） | 无 |
-| `-ports` | 无 | 端口范围（如: 1-1000,80,443） | 常见端口列表 |
-| `-timeout` | 无 | 连接超时时间（秒） | 2 |
-| `-threads` | 无 | 并发扫描线程数 | 100 |
-| `-output` | 无 | 输出文件路径 | 无（输出到控制台） |
-| `-format` | 无 | 输出格式：text, json, csv | text |
-| `-update` | 无 | 更新CVE漏洞数据库 | false |
-| `-verbose` | 无 | 显示详细扫描过程 | false |
-| `-help` | 无 | 显示帮助信息 | 无 |
+## 3. web：Web 应用侦察
 
-## 常见端口说明
-
-默认扫描的常见端口包括：
-- **Web服务**: 80, 443, 8080, 8443, 3000, 5000
-- **数据库**: 3306, 5432, 6379, 27017, 9200
-- **远程访问**: 22, 23, 3389
-- **邮件服务**: 25, 110, 143, 465, 587, 993, 995
-- **文件传输**: 21, 139, 445
-- **其他服务**: 53, 111, 135, 1433, 1521, 5984, 11211
-
-## 使用示例
-
-### 示例1：快速安全评估
 ```bash
-# 扫描网站并保存JSON报告
-./QianKunQuan -target "zuscoffee.com" -output "zuscoffee_scan.json" -format json
+qiankunquan web -u <URL> [选项]
 ```
 
-### 示例2：内部网络扫描
 ```bash
-# 扫描内部服务器，详细模式
-./QianKunQuan -target "192.168.1.100" -ports "1-10000" -verbose
+qiankunquan web -u http://example.com                 # 目录 + CMS + WAF + 技术栈
+qiankunquan web -u https://target.com -w wordlist.txt # 自定义目录字典
+qiankunquan web -u http://target.com --proxy http://127.0.0.1:8080
+qiankunquan web -u http://target.com -o web.json -f json
 ```
 
-### 示例3：批量扫描
+主要选项：`--dirscan`、`--cms`、`--waf`、`--tech`、`-th`、`-T`、`--user-agent`、`--cookie`。
+
+---
+
+## 4. subdomain：子域名枚举
+
 ```bash
-# 可以结合脚本进行批量扫描
-for host in host1.com host2.com host3.com; do
-    ./QianKunQuan -target "$host" -output "${host}_scan.txt"
-done
+qiankunquan subdomain -d <域名> [选项]
 ```
 
-### 示例4：持续监控
 ```bash
-# 定期扫描并更新数据库
-./QianKunQuan -update
-./QianKunQuan -target "example.com" -ports "common" -output "daily_scan_$(date +%Y%m%d).json" -format json
+qiankunquan subdomain -d example.com
+qiankunquan subdomain -d target.com -w subdomains.txt -o subs.json -f json
 ```
 
-## 端口范围语法
+主要选项：`--dns`、`--http`、`-th`、`-T`。
 
-| 语法 | 示例 | 说明 |
-|------|------|------|
-| 单个端口 | `80` | 扫描端口80 |
-| 多个端口 | `80,443,8080` | 扫描端口80、443和8080 |
-| 端口范围 | `1-1000` | 扫描端口1到1000 |
-| 混合使用 | `22,80,443,8000-9000` | 扫描22、80、443和8000-9000端口 |
-| 关键字 | `all` | 扫描所有端口（1-65535） |
-| 关键字 | `common` 或 `default` | 扫描常见端口（默认） |
+---
 
-## 输出示例
+## 5. vuln：漏洞利用索引
 
-### 文本输出示例：
+```bash
+qiankunquan vuln -s redis          # 按服务
+qiankunquan vuln --cms thinkphp    # 按 CMS
+qiankunquan vuln -cve CVE-2019-0708
+qiankunquan vuln --cnvd CNVD-2017-07962
 ```
-扫描结果: example.com
-主机状态: 在线
-扫描时间: 5.23s
 
-开放端口:
-----------------------------------------------------------------------------------------------------
-端口    协议    服务        版本        状态    风险等级    CVE数量
-80      tcp     HTTP        nginx/1.18  open    中         2
-443     tcp     HTTPS       -           open    低         0
-3306    tcp     MySQL       5.7.32     open    高         5
+选项：`--poc`、`--exp`（是否显示验证/利用命令）、`-o`。
+
+---
+
+## 6. attack：攻击路径推荐
+
+```bash
+qiankunquan attack -t example.com               # 先快速扫描再给建议
+qiankunquan attack -i scan_result.json          # 基于已有扫描结果
+qiankunquan attack -t target.com --phase initial -f markdown
 ```
+
+阶段：`all` / `recon` / `initial` / `lateral` / `exec` / `privesc`。
+
+---
+
+## 7. report：红队报告
+
+```bash
+qiankunquan report --full -t target.com --company "某某科技" -o report.html
+qiankunquan report -i scan_result.json -f markdown -o report.md
+```
+
+格式：`html`（默认，暗色主题 + ATT&CK 矩阵）/ `markdown`。
+
+---
+
+## 8. full：全量侦察
+
+```bash
+qiankunquan full -t example.com
+qiankunquan full -t 192.168.1.0/28 -p top100 -m fast
+qiankunquan full -t 192.168.1.10 -o ~/storage/shared/Download/report.html
+```
+
+阶段：子域名 → 端口 → Web → 攻击路径 → 漏洞索引 → 报告。
+
+- 多目标（CIDR/逗号）会**逐台**生成报告，文件名按主机名自动命名；
+- 多目标时不能配合 `-o`（会在开始前报错）；
+- 可用 `--subdomain=false --web=false` 等关闭单个阶段。
+
+---
+
+## 9. update / env / version
+
+```bash
+qiankunquan update                                # 更新 NVD CVE 数据
+qiankunquan update --data-dir ~/qkq-data          # 指定数据目录
+qiankunquan env                                   # 环境自检
+qiankunquan env -f json                           # 机器可读
+qiankunquan --version                             # 版本 + 构建信息
+```
+
+---
+
+## 10. 数据目录
+
+运行时数据（CVE 数据库、feed 缓存）优先落在：
+
+1. `--data-dir`
+2. `$QIANXUNQUAN_DATA_DIR`
+3. Termux：`$PREFIX/var/lib/qiankunquan`
+4. `$XDG_DATA_HOME/qiankunquan`
+5. `~/.local/share/qiankunquan`
+6. 兜底 `./.qiankunquan`
+
+`qiankunquan env` 会显示最终路径与来源。
+
+---
+
+## 11. 输出与退出码
+
+- 扫描结果写 **stdout**，日志写 **stderr**，可安全管道；
+- `-f json`：单目标为对象，多目标为数组；
+- `-f csv`：多目标时多一列“目标”；
+- 参数错误、目标解析失败等返回非 0 退出码，并打印 `[错误] ...`。
+
+---
+
+## 12. 常见问题
+
+**Q: `无效的端口号: top1000`？**
+旧版本没有实现预设，升级到当前版本即可（预设已支持）。
+
+**Q: 没有 CVE 数据？**
+先 `qiankunquan update`（需要外网），再用 `qiankunquan env` 确认数据库路径。
+
+**Q: 编译报 `CGO_ENABLED` 相关错误？**
+本项目已不需要 CGO：`CGO_ENABLED=0 go build -o qiankunquan ./cmd`。
+
+**Q: Termux 上怎么安装？**
+见 [TERMUX.md](TERMUX.md)，或直接 `./scripts/install-termux.sh`。

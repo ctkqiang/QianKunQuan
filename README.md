@@ -5,7 +5,8 @@
 ![Go](https://img.shields.io/badge/Go-1.25+-00ADD8?style=flat-square&logo=go)
 ![Version](https://img.shields.io/badge/Version-2.0.0--redteam-red?style=flat-square)
 ![License](https://img.shields.io/badge/License-MIT-blue?style=flat-square)
-![Platform](https://img.shields.io/badge/Platform-macOS%20|%20Linux%20|%20Windows-lightgrey?style=flat-square)
+![Platform](https://img.shields.io/badge/Platform-macOS%20|%20Linux%20|%20Windows%20|%20Android%2FTermux-lightgrey?style=flat-square)
+![CGO](https://img.shields.io/badge/CGO-not%20required-success?style=flat-square)
 ![China](https://img.shields.io/badge/Made%20with-❤️%20in%20China-red?style=flat-square)
 
 **🔴 红队侦察作战平台 | Red Team Reconnaissance Framework**
@@ -80,14 +81,66 @@
 ### 安装
 
 ```bash
-# 从源码编译（推荐）
+# 从源码编译（推荐，纯 Go，无需 CGO/clang）
 git clone https://github.com/ctkqiang/QianKunQuan.git
 cd QianKunQuan
-go build -o qiankunquan cmd/main.go
+make build          # 等价于 CGO_ENABLED=0 go build -o qiankunquan ./cmd
 
 # 验证安装
-./qiankunquan
+./qiankunquan --version
+./qiankunquan env
 ```
+
+> 依赖说明：CVE 数据库使用 `modernc.org/sqlite`（纯 Go 实现），
+> 因此编译时不需要 gcc/clang，`CGO_ENABLED=0` 的二进制也完整支持 CVE 检测，
+> 可以直接拷到 Termux、Alpine 等没有 glibc 的环境运行。
+
+### 数据目录
+
+运行时数据（CVE 数据库、feed 缓存）不再写死在当前目录，按以下优先级解析：
+
+| 优先级 | 位置 |
+|:---|:---|
+| 1 | `--data-dir <路径>` |
+| 2 | 环境变量 `QIANXUNQUAN_DATA_DIR` |
+| 3 | Termux：`$PREFIX/var/lib/qiankunquan` |
+| 4 | `$XDG_DATA_HOME/qiankunquan` |
+| 5 | `~/.local/share/qiankunquan` |
+| 6 | 兜底：`./.qiankunquan` |
+
+`qiankunquan env` 会打印最终解析结果与来源，排查“数据写到哪了”非常方便。
+
+### 📱 Termux / Android 安装
+
+```bash
+# 方式一：从源码编译（推荐）
+pkg install -y golang git
+git clone https://github.com/ctkqiang/QianKunQuan.git
+cd QianKunQuan
+./scripts/install-termux.sh     # 安装到 $PREFIX/bin/qiankunquan
+
+# 方式二：直接下载 Release 里的 android-arm64 二进制
+curl -L -o $PREFIX/bin/qiankunquan \
+  https://github.com/ctkqiang/QianKunQuan/releases/latest/download/QianKunQuan-android-arm64
+chmod +x $PREFIX/bin/qiankunquan
+
+# 验证
+qiankunquan env
+qiankunquan scan -t 127.0.0.1 -p top100
+```
+
+手机端要点：
+- 不需要 clang，`CGO_ENABLED=0` 即可完整工作；
+- 数据默认落在 `$PREFIX/var/lib/qiankunquan`，不占共享存储；
+- 手机 CPU 弱，建议 `-p top100` 或 `-p common`，并把线程数降到 `-th 50`；
+- 详细说明见 [docs/TERMUX.md](docs/TERMUX.md)。
+
+### 文档
+
+| 文档 | 内容 |
+|:---|:---|
+| [docs/USAGE.md](docs/USAGE.md) | 全部子命令与参数说明 |
+| [docs/TERMUX.md](docs/TERMUX.md) | Termux / Android 安装与排障 |
 
 ### 一键全量侦察（最常用）
 
@@ -196,26 +249,39 @@ go build -o qiankunquan cmd/main.go
 | `attack` | 攻击路径推荐 | `qiankunquan attack -t target.com` |
 | `report` | 红队报告生成 | `qiankunquan report --full -t target.com` |
 | `update` | 更新漏洞数据库 | `qiankunquan update` |
+| `env` | 运行环境/数据目录/构建信息 | `qiankunquan env -f json` |
+| `version` | 版本与构建信息 | `qiankunquan version` |
 
 ### 端口预设
 
 | 预设 | 说明 |
 |:---|:---|
-| `common` | 常见端口（~70个，默认） |
-| `top100` | Nmap Top 100 |
-| `top1000` | Nmap Top 1000 |
-| `full` | 全端口 1-65535 |
+| `common` | 常见服务端口（~53 个，默认） |
+| `top100` | 最常见的 100 个 TCP 端口 |
+| `top1000` | 1-1024 全端口 + 常用高位端口（共 1104 个） |
+| `full` / `all` | 全端口 1-65535 |
 | `22,80,443` | 自定义端口 |
 | `1-1000` | 端口范围 |
 
+目标支持单主机、域名、URL、CIDR、IP 段与逗号组合：
+
+```bash
+./qiankunquan scan -t 192.168.1.0/24 -p top100      # CIDR：展开 256 台
+./qiankunquan scan -t 10.0.0.10-20 -p 22,3306        # IP 段
+./qiankunquan scan -t "10.0.0.1,example.com" -p 80   # 多目标
+./qiankunquan scan -t 10.0.0.0/16 --max-hosts 512    # 提高/限制展开上限（默认 1024）
+```
+
 ### 扫描模式
 
-| 模式 | 说明 |
-|:---|:---|
-| `default` | 默认速度 |
-| `fast` | 快速模式（高并发） |
-| `sneaky` | 隐蔽模式（低速率） |
-| `deep` | 深度模式（含banner提取） |
+| 模式 | 超时 | 线程 | 说明 |
+|:---|:---|:---|:---|
+| `default` | 3s | 200 | 默认速度 |
+| `fast` | 2s | 500 | 快速模式（高并发，牺牲精度） |
+| `sneaky` | 8s | 10 | 隐蔽模式（低速率，模拟正常流量） |
+| `deep` | 5s | 100 | 深度模式（慢扫描，含 banner 提取） |
+
+显式传入的 `-T/--timeout` 与 `-th/--threads` 优先于模式预设。
 
 ---
 
@@ -241,14 +307,21 @@ QianKunQuan/
 │   │   ├── exploit_db.go            # 漏洞利用数据库
 │   │   ├── fingerprints.go          # CMS/WAF指纹库
 │   │   └── port_services.go         # 端口服务映射
-│   ├── cvedb/                       # CVE数据库
+│   ├── cvedb/                       # CVE数据库（纯 Go SQLite，无 CGO）
+│   ├── appdir/                      # 数据目录解析（Termux/XDG 适配）
+│   ├── appinfo/                     # 运行环境信息（env 子命令）
+│   ├── target/                      # CIDR/IP段/多目标展开
 │   └── utils/                       # 工具函数
 ├── pkg/
 │   └── cli/
 │       ├── parser.go                # CLI参数解析（子命令架构）
+│       ├── modes.go                 # 扫描模式（fast/sneaky/deep）
 │       └── output_formatter.go      # 输出格式化
+├── scripts/
+│   └── install-termux.sh            # Termux 一键安装
+├── Makefile                         # 构建/测试/交叉编译入口
 └── config/
-    └── config.yaml                  # 配置文件
+    └── config.yaml                  # 配置文件示例
 ```
 
 ---
@@ -337,18 +410,24 @@ SSH | FTP | SMB | MySQL | Redis | MongoDB | Elasticsearch | PostgreSQL | Oracle 
 
 ### 环境要求
 - Go 1.25+
-- SQLite3（CVE数据库）
+- 不需要 CGO/clang（SQLite 为纯 Go 驱动 `modernc.org/sqlite`）
 
 ### 编译与测试
 
 ```bash
-# 编译
-go build -o qiankunquan cmd/main.go
+make build          # 编译（CGO_ENABLED=0）
+make test           # 单元测试
+make vet            # 静态检查
+make fmt            # gofmt
+make release        # 交叉编译 linux/darwin/windows/android 到 dist/
+make install-termux # 在 Termux 中安装到 $PREFIX/bin
+```
 
-# 运行测试
+等价的手工命令：
+
+```bash
+CGO_ENABLED=0 go build -trimpath -o qiankunquan ./cmd
 go test ./...
-
-# 静态检查
 go vet ./...
 ```
 
@@ -391,8 +470,8 @@ go vet ./...
 ### 场景1：快速打点
 
 ```bash
-# 对一个C段快速扫描常见端口
-./qiankunquan scan -t 192.168.1.0 -p common -m fast -th 500
+# 对一个 C 段快速扫描常见端口（CIDR 直接展开）
+./qiankunquan scan -t 192.168.1.0/24 -p common -m fast -th 500
 
 # 发现Web服务后立即Web侦察
 ./qiankunquan web -u http://192.168.1.100
