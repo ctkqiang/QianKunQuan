@@ -71,7 +71,7 @@ BUILDTIME="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 info "编译中 (version=$VERSION)..."
 CGO_ENABLED=0 go build \
     -trimpath \
-    -ldflags="-s -w -X 'main.Version=$VERSION' -X 'main.CommitHash=$COMMIT' -X 'main.BuildTime=$BUILDTIME'" \
+    -ldflags="-s -w -X 'QianKunQuan/internal/app.Version=$VERSION' -X 'QianKunQuan/internal/app.CommitHash=$COMMIT' -X 'QianKunQuan/internal/app.BuildTime=$BUILDTIME'" \
     -o "$PREFIX/bin/qiankunquan" \
     ./cmd
 

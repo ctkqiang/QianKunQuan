@@ -3,6 +3,9 @@
 > 本文档对应当前版本（2.0.x 子命令架构）。旧的 `./QianKunQuan -target ...`
 > 单命令写法已经废弃，请使用 `qiankunquan <子命令> [选项]`。
 >
+> 源码运行方式（三种入口等价）：`go run . <命令>`、`go run main.go <命令>`、
+> `go run ./cmd <命令>`。
+>
 > 手机端请看 [TERMUX.md](TERMUX.md)。
 
 ---

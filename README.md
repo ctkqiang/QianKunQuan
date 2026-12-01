@@ -91,6 +91,15 @@ make build          # 等价于 CGO_ENABLED=0 go build -o qiankunquan ./cmd
 ./qiankunquan env
 ```
 
+不安装也可以直接跑（仓库根目录与 cmd/ 下都有入口）：
+
+```bash
+go run . scan -t localhost -p common
+go run main.go scan -t localhost -p common
+go run ./cmd scan -t localhost -p common
+make run ARGS="scan -t localhost -p common"
+```
+
 > 依赖说明：CVE 数据库使用 `modernc.org/sqlite`（纯 Go 实现），
 > 因此编译时不需要 gcc/clang，`CGO_ENABLED=0` 的二进制也完整支持 CVE 检测，
 > 可以直接拷到 Termux、Alpine 等没有 glibc 的环境运行。

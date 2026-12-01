@@ -13,18 +13,22 @@ COMMIT    ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)
 BUILDTIME ?= $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
 
 LDFLAGS := -s -w \
-  -X 'main.Version=$(VERSION)' \
-  -X 'main.CommitHash=$(COMMIT)' \
-  -X 'main.BuildTime=$(BUILDTIME)'
+  -X 'QianKunQuan/internal/app.Version=$(VERSION)' \
+  -X 'QianKunQuan/internal/app.CommitHash=$(COMMIT)' \
+  -X 'QianKunQuan/internal/app.BuildTime=$(BUILDTIME)'
 
 GO ?= go
 
-.PHONY: all build test vet fmt fmt-check clean release install-termux help
+.PHONY: all run build test vet fmt fmt-check clean release install-termux help
 
 all: build
 
 help:
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) || sed -n '2,12p' $(MAKEFILE_LIST)
+
+## run: 直接运行，例如 make run ARGS="scan -t example.com"
+run:
+	CGO_ENABLED=0 $(GO) run . $(ARGS)
 
 ## build: 本地编译（无 CGO）
 build:
